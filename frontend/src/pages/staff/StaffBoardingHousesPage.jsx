@@ -94,7 +94,7 @@ export function healBoardingHousesList(list) {
   if (changed) {
     try {
       localStorage.setItem('rental_boarding_houses', JSON.stringify(healed));
-    } catch {}
+    } catch { }
 
     try {
       const savedRooms = localStorage.getItem('rental_rooms');
@@ -118,7 +118,7 @@ export function healBoardingHousesList(list) {
           }
         }
       }
-    } catch {}
+    } catch { }
   }
 
   return healed;
@@ -239,14 +239,14 @@ export default function BoardingHousesPage() {
   const maxHousesAllowed = landlordPackage === 'ENTERPRISE' || landlordPackage === 'PRO'
     ? 999
     : landlordPackage === 'BASIC'
-    ? 2
-    : 1;
+      ? 2
+      : 1;
 
   const maxRoomsAllowed = landlordPackage === 'ENTERPRISE'
     ? 99999
     : landlordPackage === 'PRO'
-    ? 100
-    : (landlordPackage === 'NONE' || landlordPackage === 'TRIAL' ? 10 : 30);
+      ? 100
+      : (landlordPackage === 'NONE' || landlordPackage === 'TRIAL' ? 10 : 30);
 
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showBuyPackageModal, setShowBuyPackageModal] = useState(false);
@@ -308,10 +308,10 @@ export default function BoardingHousesPage() {
       const monthlyRevenue = isPending
         ? 0
         : (houseRooms.length > 0
-            ? houseRooms
-                .filter((r) => r.status === 'OCCUPIED')
-                .reduce((sum, r) => sum + (r.price || 3500000), 0)
-            : (house.monthlyRevenue || 0));
+          ? houseRooms
+            .filter((r) => r.status === 'OCCUPIED')
+            .reduce((sum, r) => sum + (r.price || 3500000), 0)
+          : (house.monthlyRevenue || 0));
 
       // Danh sách khách thuê thực tế đang ở tại cơ sở này
       const houseTenants = (tenants || []).filter((t) => {
@@ -474,7 +474,7 @@ export default function BoardingHousesPage() {
   const handleApproveHouse = (code) => {
     const nextList = rawHouses.map((h) => (h.code === code ? { ...h, status: 'ACTIVE', approvedAt: new Date().toLocaleDateString('vi-VN') } : h));
     setHouses(nextList);
-    try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch {}
+    try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch { }
     alert(`✅ Quản Trị Viên đã phê duyệt cơ sở ${code}! Cơ sở đã chuyển sang trạng thái Hoạt Động chính thức.`);
   };
 
@@ -482,7 +482,7 @@ export default function BoardingHousesPage() {
     if (window.confirm(`Xác nhận từ chối và gỡ bỏ hồ sơ cơ sở ${code}?`)) {
       const nextList = rawHouses.filter((h) => h.code !== code);
       setHouses(nextList);
-      try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch {}
+      try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch { }
       alert(`Đã từ chối và gỡ bỏ cơ sở ${code}.`);
     }
   };
@@ -514,7 +514,7 @@ export default function BoardingHousesPage() {
       try {
         localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList));
         window.dispatchEvent(new Event('storage'));
-      } catch {}
+      } catch { }
       alert(`✅ Đã ${actionText} cơ sở "${targetHouse?.name || code}" thành công!`);
     }
   };
@@ -580,8 +580,8 @@ export default function BoardingHousesPage() {
       return h;
     });
     setHouses(nextList);
-    try { 
-      localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); 
+    try {
+      localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList));
       const savedRooms = localStorage.getItem('rental_rooms');
       if (savedRooms) {
         const parsedRooms = JSON.parse(savedRooms);
@@ -596,7 +596,7 @@ export default function BoardingHousesPage() {
         }
       }
       window.dispatchEvent(new Event('storage'));
-    } catch {}
+    } catch { }
     setEditingHouse(null);
   };
 
@@ -620,7 +620,7 @@ export default function BoardingHousesPage() {
   const handleDeleteHouse = (houseOrCode) => {
     const code = typeof houseOrCode === 'string' ? houseOrCode : houseOrCode.code;
     const targetHouse = enrichedHouses.find((h) => h.code === code) || (typeof houseOrCode === 'object' ? houseOrCode : null);
-    
+
     if (targetHouse && !canManageHouse(targetHouse)) {
       alert(`⚠️ Bạn không có quyền xóa cơ sở này!\nCơ sở này do "${targetHouse.manager || 'Quản lý khác'}" phụ trách.`);
       return;
@@ -636,7 +636,7 @@ export default function BoardingHousesPage() {
     if (window.confirm(`Xác nhận xóa vĩnh viễn cơ sở "${targetHouse?.name || code}" (${code})?\n\nDữ liệu cơ sở này và toàn bộ danh mục phòng trực thuộc sẽ được dọn sạch khỏi hệ thống.`)) {
       const nextList = rawHouses.filter((h) => h.code !== code);
       setHouses(nextList);
-      try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch {}
+      try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch { }
 
       // Xóa đồng bộ các phòng thuộc cơ sở này
       const houseRoomsToDelete = (rooms || []).filter((r) => r.houseCode === code || (code === 'CS-01' && !r.houseCode));
@@ -650,7 +650,7 @@ export default function BoardingHousesPage() {
           const filtered = parsed.filter((r) => r.houseCode !== code && !(code === 'CS-01' && !r.houseCode));
           localStorage.setItem('rental_rooms', JSON.stringify(filtered));
         }
-      } catch {}
+      } catch { }
 
       // Gửi thông báo khẩn cấp đến Quản Trị Viên (Admin) và ghi nhận Audit Log
       if (typeof recordHouseDeletion === 'function') {
@@ -723,7 +723,7 @@ export default function BoardingHousesPage() {
       setShowUpgradeModal(true);
       return;
     }
-    
+
     // Mã cơ sở do hệ thống tự sinh theo từng Chuỗi của Chủ trọ (Staff 1: S1-CS-01, Staff 2: S2-CS-01, Admin: CS-01...)
     const staffPrefix = isStaff
       ? (user?.username === 'staff2' ? 'S2-CS' : (user?.username === 'staff' ? 'S1-CS' : `${(user?.username || 'S').toUpperCase()}-CS`))
@@ -793,7 +793,7 @@ export default function BoardingHousesPage() {
     };
     const nextList = [...rawHouses, created];
     setHouses(nextList);
-    try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch {}
+    try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch { }
     setShowModal(false);
     setNewHouse({
       code: '',
@@ -878,11 +878,10 @@ export default function BoardingHousesPage() {
             <Plus className="w-4 h-4" />
             <span>Thêm Cơ Sở Nhà Trọ</span>
             {maxHousesAllowed < 999 && (
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                myHousesCount >= maxHousesAllowed
-                  ? 'bg-amber-400 text-slate-950 animate-pulse'
-                  : 'bg-white/20 text-white'
-              }`}>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${myHousesCount >= maxHousesAllowed
+                ? 'bg-amber-400 text-slate-950 animate-pulse'
+                : 'bg-white/20 text-white'
+                }`}>
                 {myHousesCount}/{maxHousesAllowed}
               </span>
             )}
@@ -945,22 +944,20 @@ export default function BoardingHousesPage() {
               <button
                 type="button"
                 onClick={() => setHouseScopeTab('ASSIGNED')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                  houseScopeTab === 'ASSIGNED'
-                    ? 'bg-purple-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${houseScopeTab === 'ASSIGNED'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 <span>⭐ Cơ Sở Bạn Quản Lý ({enrichedHouses.filter(canManageHouse).length})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setHouseScopeTab('ALL')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  houseScopeTab === 'ALL'
-                    ? 'bg-white text-purple-700 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${houseScopeTab === 'ALL'
+                  ? 'bg-white text-purple-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+                  }`}
               >
                 🏢 Toàn Chuỗi ({enrichedHouses.length})
               </button>
@@ -973,22 +970,20 @@ export default function BoardingHousesPage() {
           <button
             type="button"
             onClick={() => setHouseStatusTab('ALL')}
-            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer ${
-              houseStatusTab === 'ALL'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-            }`}
+            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap cursor-pointer ${houseStatusTab === 'ALL'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
           >
             Tất Cả ({houseCounts.all})
           </button>
           <button
             type="button"
             onClick={() => setHouseStatusTab('ACTIVE')}
-            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              houseStatusTab === 'ACTIVE'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-slate-100 text-emerald-700 hover:bg-emerald-50'
-            }`}
+            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${houseStatusTab === 'ACTIVE'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'bg-slate-100 text-emerald-700 hover:bg-emerald-50'
+              }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5" />
             <span>Đang Hoạt Động ({houseCounts.active})</span>
@@ -996,11 +991,10 @@ export default function BoardingHousesPage() {
           <button
             type="button"
             onClick={() => setHouseStatusTab('LOCKED')}
-            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              houseStatusTab === 'LOCKED'
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'bg-slate-100 text-rose-700 hover:bg-rose-50'
-            }`}
+            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${houseStatusTab === 'LOCKED'
+              ? 'bg-rose-600 text-white shadow-xs'
+              : 'bg-slate-100 text-rose-700 hover:bg-rose-50'
+              }`}
           >
             <Lock className="w-3.5 h-3.5" />
             <span>Tạm Khóa ({houseCounts.locked})</span>
@@ -1008,11 +1002,10 @@ export default function BoardingHousesPage() {
           <button
             type="button"
             onClick={() => setHouseStatusTab('PENDING')}
-            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${
-              houseStatusTab === 'PENDING'
-                ? 'bg-amber-500 text-white shadow-xs'
-                : 'bg-slate-100 text-amber-700 hover:bg-amber-50'
-            }`}
+            className={`px-3.5 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap flex items-center gap-1.5 cursor-pointer ${houseStatusTab === 'PENDING'
+              ? 'bg-amber-500 text-white shadow-xs'
+              : 'bg-slate-100 text-amber-700 hover:bg-amber-50'
+              }`}
           >
             <Clock className="w-3.5 h-3.5" />
             <span>Chờ Duyệt ({houseCounts.pending})</span>
@@ -1071,355 +1064,353 @@ export default function BoardingHousesPage() {
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {filtered.map((house, idx) => {
-          const occupancyRate = house.totalRooms > 0 ? Math.round((house.occupiedRooms / house.totalRooms) * 100) : 0;
-          const houseImg = house.imageUrl || house.image || house.thumbnail || (house.code === 'CS-03' ? '/assets/images/house_dong_da.jpg' : '/assets/images/house_cau_giay.jpg');
+            const occupancyRate = house.totalRooms > 0 ? Math.round((house.occupiedRooms / house.totalRooms) * 100) : 0;
+            const houseImg = house.imageUrl || house.image || house.thumbnail || (house.code === 'CS-03' ? '/assets/images/house_dong_da.jpg' : '/assets/images/house_cau_giay.jpg');
 
-          return (
-            <div
-              key={house.id}
-              className={`bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs card-interactive stagger-item stagger-${(idx % 6) + 1} flex flex-col justify-between group`}
-            >
-              <div>
-                {/* Ảnh phối cảnh thực tế cơ sở tòa nhà */}
-                <div className="relative h-44 -mx-6 -mt-6 mb-4 overflow-hidden rounded-t-2xl group/img bg-slate-100">
-                  <img
-                    src={houseImg}
-                    alt={`Ảnh tòa nhà ${house.name}`}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
-                    loading="lazy"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-black/20 pointer-events-none" />
+            return (
+              <div
+                key={house.id}
+                className={`bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs card-interactive stagger-item stagger-${(idx % 6) + 1} flex flex-col justify-between group`}
+              >
+                <div>
+                  {/* Ảnh phối cảnh thực tế cơ sở tòa nhà */}
+                  <div className="relative h-44 -mx-6 -mt-6 mb-4 overflow-hidden rounded-t-2xl group/img bg-slate-100">
+                    <img
+                      src={houseImg}
+                      alt={`Ảnh tòa nhà ${house.name}`}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                      loading="lazy"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-black/20 pointer-events-none" />
 
-                  <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 flex-wrap">
-                    <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-purple-600/90 text-white backdrop-blur-md border border-white/20 shadow-md">
-                      {house.code}
-                    </span>
-                    {house.status === 'PENDING_APPROVAL' ? (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-amber-500 text-white backdrop-blur-md border border-white/20 shadow-md animate-pulse flex items-center gap-1">
-                        <Clock className="w-3 h-3" /> Chờ Admin Duyệt
+                    <div className="absolute top-3 left-3 z-10 flex items-center gap-1.5 flex-wrap">
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-purple-600/90 text-white backdrop-blur-md border border-white/20 shadow-md">
+                        {house.code}
                       </span>
-                    ) : house.status === 'LOCKED' ? (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-rose-600 text-white backdrop-blur-md border border-white/20 shadow-md">
-                        Đã Khóa
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-emerald-600 text-white backdrop-blur-md border border-white/20 shadow-md">
-                        Hoạt Động
-                      </span>
-                    )}
-                    {house.isAssignedToStaff ? (
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-400 text-slate-950 shadow-md border border-white/40">
-                        ⭐ Cơ sở của bạn
-                      </span>
-                    ) : isStaff ? (
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-slate-800/80 text-amber-200 shadow-md border border-white/20 backdrop-blur-md">
-                        🔒 Chi nhánh khác (QL: {house.manager})
-                      </span>
-                    ) : null}
-                  </div>
-
-                  <div className="absolute top-3 right-3 z-10">
-                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/90 text-white backdrop-blur-md border border-white/20 shadow-md">
-                      {occupancyRate}% Lấp đầy
-                    </span>
-                  </div>
-
-                  <div className="absolute bottom-2.5 left-4 right-4 text-white pointer-events-none">
-                    <h3 className="text-base font-black drop-shadow-md truncate">
-                      {house.name}
-                    </h3>
-                  </div>
-                </div>
-
-                {/* House Header */}
-                <div className="flex items-start justify-between">
-                  {house.status === 'PENDING_APPROVAL' && isStaff ? (
-                    <div
-                      className="flex items-center gap-3 cursor-pointer group"
-                      title="Cơ sở đang chờ Quản trị viên (Admin) xét duyệt"
-                      onClick={() => alert(`⚠️ Cơ sở "${house.name}" (${house.code}) đang ở trạng thái 'Chờ Admin Phê Duyệt'.\n\nVui lòng đợi Quản trị viên thẩm định giấy tờ & cấp phép trước khi bạn có thể thiết lập phòng trọ và đón khách.`)}
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-sm">
-                        <Clock className="w-6 h-6 animate-pulse" />
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-mono">
-                          {house.code}
+                      {house.status === 'PENDING_APPROVAL' ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-amber-500 text-white backdrop-blur-md border border-white/20 shadow-md animate-pulse flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> Chờ Admin Duyệt
                         </span>
-                        <h3 className="text-base font-black text-slate-800 mt-1">
-                          {house.name}
-                        </h3>
-                        <div className="text-[11px] text-amber-600 font-bold flex items-center gap-1 mt-0.5">
-                          <Clock className="w-3 h-3" /> Chờ Quản trị viên phê duyệt
-                        </div>
-                      </div>
+                      ) : house.status === 'LOCKED' ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-rose-600 text-white backdrop-blur-md border border-white/20 shadow-md">
+                          Đã Khóa
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase bg-emerald-600 text-white backdrop-blur-md border border-white/20 shadow-md">
+                          Hoạt Động
+                        </span>
+                      )}
+                      {house.isAssignedToStaff ? (
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-400 text-slate-950 shadow-md border border-white/40">
+                          ⭐ Cơ sở của bạn
+                        </span>
+                      ) : isStaff ? (
+                        <span className="px-2 py-0.5 rounded-full text-[9px] font-bold uppercase bg-slate-800/80 text-amber-200 shadow-md border border-white/20 backdrop-blur-md">
+                          🔒 Chi nhánh khác (QL: {house.manager})
+                        </span>
+                      ) : null}
                     </div>
-                  ) : house.status === 'LOCKED' ? (
-                    <Link
-                      to={`/rooms?house=${house.code}`}
-                      className="flex items-center gap-3 group"
-                      title={`Bấm để xem danh sách phòng của ${house.name} (Đang tạm khóa)`}
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
-                        <Lock className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-mono">
+
+                    <div className="absolute top-3 right-3 z-10">
+                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/90 text-white backdrop-blur-md border border-white/20 shadow-md">
+                        {occupancyRate}% Lấp đầy
+                      </span>
+                    </div>
+
+                    <div className="absolute bottom-2.5 left-4 right-4 text-white pointer-events-none">
+                      <h3 className="text-base font-black drop-shadow-md truncate">
+                        {house.name}
+                      </h3>
+                    </div>
+                  </div>
+
+                  {/* House Header */}
+                  <div className="flex items-start justify-between">
+                    {house.status === 'PENDING_APPROVAL' && isStaff ? (
+                      <div
+                        className="flex items-center gap-3 cursor-pointer group"
+                        title="Cơ sở đang chờ Quản trị viên (Admin) xét duyệt"
+                        onClick={() => alert(`⚠️ Cơ sở "${house.name}" (${house.code}) đang ở trạng thái 'Chờ Admin Phê Duyệt'.\n\nVui lòng đợi Quản trị viên thẩm định giấy tờ & cấp phép trước khi bạn có thể thiết lập phòng trọ và đón khách.`)}
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shadow-sm">
+                          <Clock className="w-6 h-6 animate-pulse" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-mono">
                             {house.code}
                           </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
-                            🔒 Đang Tạm Khóa
+                          <h3 className="text-base font-black text-slate-800 mt-1">
+                            {house.name}
+                          </h3>
+                          <div className="text-[11px] text-amber-600 font-bold flex items-center gap-1 mt-0.5">
+                            <Clock className="w-3 h-3" /> Chờ Quản trị viên phê duyệt
+                          </div>
+                        </div>
+                      </div>
+                    ) : house.status === 'LOCKED' ? (
+                      <Link
+                        to={`/rooms?house=${house.code}`}
+                        className="flex items-center gap-3 group"
+                        title={`Bấm để xem danh sách phòng của ${house.name} (Đang tạm khóa)`}
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+                          <Lock className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-mono">
+                              {house.code}
+                            </span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
+                              🔒 Đang Tạm Khóa
+                            </span>
+                          </div>
+                          <h3 className="text-base font-black text-slate-900 mt-1 group-hover:text-rose-600 transition-colors">
+                            {house.name}
+                          </h3>
+                          <div className="text-[11px] text-rose-600 font-bold flex items-center gap-1 mt-0.5">
+                            Tạm ngừng tiếp nhận khách mới
+                          </div>
+                        </div>
+                      </Link>
+                    ) : (
+                      <Link
+                        to={`/rooms?house=${house.code}`}
+                        className="flex items-center gap-3 group"
+                        title={`Bấm để xem danh sách phòng của ${house.name}`}
+                      >
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-purple-600/20 group-hover:scale-105 transition-transform">
+                          <Building2 className="w-6 h-6" />
+                        </div>
+                        <div>
+                          <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-mono">
+                            {house.code}
                           </span>
+                          <h3 className="text-base font-black text-slate-900 mt-1 group-hover:text-purple-600 transition-colors">
+                            {house.name}
+                          </h3>
                         </div>
-                        <h3 className="text-base font-black text-slate-900 mt-1 group-hover:text-rose-600 transition-colors">
-                          {house.name}
-                        </h3>
-                        <div className="text-[11px] text-rose-600 font-bold flex items-center gap-1 mt-0.5">
-                          Tạm ngừng tiếp nhận khách mới
-                        </div>
+                      </Link>
+                    )}
+                  </div>
+
+                  {/* Address & Manager */}
+                  <div className="mt-4 space-y-2 text-xs text-slate-600 border-t border-slate-100 pt-3">
+                    <div className="flex items-start gap-2">
+                      <MapPin className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+                      <span className="leading-snug">{house.address}</span>
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-slate-500">Quản lý cơ sở:</span>
+                      <span className="font-bold text-slate-800">{house.manager}</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500">SĐT Liên hệ:</span>
+                      <span className="font-mono font-bold text-purple-700">{house.managerPhone}</span>
+                    </div>
+                  </div>
+
+                  {/* Occupancy Progress Bar */}
+                  <div className="mt-4 pt-3 border-t border-slate-100">
+                    <div className="flex justify-between text-xs font-semibold mb-1">
+                      <span className="text-slate-500">Tỷ lệ lấp đầy phòng:</span>
+                      <span className="font-bold text-purple-700">{occupancyRate}%</span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-purple-600 to-blue-600 rounded-full"
+                        style={{ width: `${occupancyRate}%` }}
+                      ></div>
+                    </div>
+                  </div>
+
+                  {/* Stats Breakdown (Dữ liệu thời gian thực đồng bộ Sơ đồ phòng) */}
+                  <div className="grid grid-cols-4 gap-1.5 mt-3 pt-3 border-t border-slate-100 text-center">
+                    <div className="p-1.5 rounded-xl bg-purple-50 border border-purple-100">
+                      <div className="text-[9px] font-bold text-purple-700 uppercase">Đang ở</div>
+                      <div className="text-sm font-black text-purple-900 mt-0.5">{house.occupiedRooms}</div>
+                    </div>
+                    <div className="p-1.5 rounded-xl bg-blue-50 border border-blue-100">
+                      <div className="text-[9px] font-bold text-blue-700 uppercase">Trống</div>
+                      <div className="text-sm font-black text-blue-900 mt-0.5">{house.availableRooms}</div>
+                    </div>
+                    <div className="p-1.5 rounded-xl bg-amber-50 border border-amber-100">
+                      <div className="text-[9px] font-bold text-amber-700 uppercase">Giữ chỗ</div>
+                      <div className="text-sm font-black text-amber-900 mt-0.5">{house.holdingRooms || 0}</div>
+                    </div>
+                    <div className="p-1.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                      <div className="text-[9px] font-bold text-emerald-700 uppercase">Doanh thu</div>
+                      <div className="text-xs font-black text-emerald-800 mt-0.5">
+                        {(house.monthlyRevenue / 1000000).toFixed(1)}Tr
                       </div>
-                    </Link>
-                  ) : (
-                    <Link
-                      to={`/rooms?house=${house.code}`}
-                      className="flex items-center gap-3 group"
-                      title={`Bấm để xem danh sách phòng của ${house.name}`}
-                    >
-                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-purple-600/20 group-hover:scale-105 transition-transform">
-                        <Building2 className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200 font-mono">
-                          {house.code}
+                    </div>
+                  </div>
+
+                  {/* Features */}
+                  <div className="mt-4 pt-3 border-t border-slate-100">
+                    <div className="text-[11px] font-bold text-slate-500 mb-1.5">Tiện ích cơ sở:</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {house.features.map((f, idx) => (
+                        <span key={idx} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium text-slate-600">
+                          {f}
                         </span>
-                        <h3 className="text-base font-black text-slate-900 mt-1 group-hover:text-purple-600 transition-colors">
-                          {house.name}
-                        </h3>
-                      </div>
-                    </Link>
-                  )}
-                </div>
-
-                {/* Address & Manager */}
-                <div className="mt-4 space-y-2 text-xs text-slate-600 border-t border-slate-100 pt-3">
-                  <div className="flex items-start gap-2">
-                    <MapPin className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
-                    <span className="leading-snug">{house.address}</span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-slate-500">Quản lý cơ sở:</span>
-                    <span className="font-bold text-slate-800">{house.manager}</span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">SĐT Liên hệ:</span>
-                    <span className="font-mono font-bold text-purple-700">{house.managerPhone}</span>
-                  </div>
-                </div>
-
-                {/* Occupancy Progress Bar */}
-                <div className="mt-4 pt-3 border-t border-slate-100">
-                  <div className="flex justify-between text-xs font-semibold mb-1">
-                    <span className="text-slate-500">Tỷ lệ lấp đầy phòng:</span>
-                    <span className="font-bold text-purple-700">{occupancyRate}%</span>
-                  </div>
-                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-purple-600 to-blue-600 rounded-full"
-                      style={{ width: `${occupancyRate}%` }}
-                    ></div>
-                  </div>
-                </div>
-
-                {/* Stats Breakdown (Dữ liệu thời gian thực đồng bộ Sơ đồ phòng) */}
-                <div className="grid grid-cols-4 gap-1.5 mt-3 pt-3 border-t border-slate-100 text-center">
-                  <div className="p-1.5 rounded-xl bg-purple-50 border border-purple-100">
-                    <div className="text-[9px] font-bold text-purple-700 uppercase">Đang ở</div>
-                    <div className="text-sm font-black text-purple-900 mt-0.5">{house.occupiedRooms}</div>
-                  </div>
-                  <div className="p-1.5 rounded-xl bg-blue-50 border border-blue-100">
-                    <div className="text-[9px] font-bold text-blue-700 uppercase">Trống</div>
-                    <div className="text-sm font-black text-blue-900 mt-0.5">{house.availableRooms}</div>
-                  </div>
-                  <div className="p-1.5 rounded-xl bg-amber-50 border border-amber-100">
-                    <div className="text-[9px] font-bold text-amber-700 uppercase">Giữ chỗ</div>
-                    <div className="text-sm font-black text-amber-900 mt-0.5">{house.holdingRooms || 0}</div>
-                  </div>
-                  <div className="p-1.5 rounded-xl bg-emerald-50 border border-emerald-100">
-                    <div className="text-[9px] font-bold text-emerald-700 uppercase">Doanh thu</div>
-                    <div className="text-xs font-black text-emerald-800 mt-0.5">
-                      {(house.monthlyRevenue / 1000000).toFixed(1)}Tr
+                      ))}
                     </div>
                   </div>
                 </div>
 
-                {/* Features */}
-                <div className="mt-4 pt-3 border-t border-slate-100">
-                  <div className="text-[11px] font-bold text-slate-500 mb-1.5">Tiện ích cơ sở:</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {house.features.map((f, idx) => (
-                      <span key={idx} className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-medium text-slate-600">
-                        {f}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Thông báo cơ sở chờ duyệt cho Chủ trọ */}
-              {house.status === 'PENDING_APPROVAL' && (
-                <div className="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>Cơ sở đang chờ Quản trị viên (Admin) thẩm định giấy tờ & phê duyệt đưa vào hoạt động chính thức.</span>
-                </div>
-              )}
-
-              {/* Thông báo cơ sở đang tạm khóa */}
-              {house.status === 'LOCKED' && (
-                <div className="mt-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>Cơ sở đang tạm khóa: Tạm ngừng đón khách mới để đại tu/bảo trì. Các phòng đang có người ở vẫn duy trì thu tiền bình thường.</span>
-                </div>
-              )}
-
-              {/* Action */}
-              <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-                {/* Nút Phê Duyệt / Từ Chối dành riêng cho ADMIN */}
-                {role === 'ADMIN' && house.status === 'PENDING_APPROVAL' && (
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleApproveHouse(house.code)}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-xl shadow-sm transition btn-press cursor-pointer"
-                      title="Phê duyệt cơ sở nhà trọ đưa vào hoạt động"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Duyệt Cơ Sở Ngay</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRejectHouse(house.code)}
-                      className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-xl transition btn-press cursor-pointer"
-                      title="Từ chối và gỡ bỏ cơ sở này"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Từ Chối</span>
-                    </button>
+                {/* Thông báo cơ sở chờ duyệt cho Chủ trọ */}
+                {house.status === 'PENDING_APPROVAL' && (
+                  <div className="mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-medium flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Cơ sở đang chờ Quản trị viên (Admin) thẩm định giấy tờ & phê duyệt đưa vào hoạt động chính thức.</span>
                   </div>
                 )}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {/* Quyền quản trị sàn của Admin đối với cơ sở đã kích hoạt */}
-                  {role === 'ADMIN' && house.status !== 'PENDING_APPROVAL' && (
-                    <button
-                      type="button"
-                      onClick={() => handleToggleLockHouse(house)}
-                      className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl transition border cursor-pointer ${
-                        house.status === 'LOCKED'
+
+                {/* Thông báo cơ sở đang tạm khóa */}
+                {house.status === 'LOCKED' && (
+                  <div className="mt-3 p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>Cơ sở đang tạm khóa: Tạm ngừng đón khách mới để đại tu/bảo trì. Các phòng đang có người ở vẫn duy trì thu tiền bình thường.</span>
+                  </div>
+                )}
+
+                {/* Action */}
+                <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
+                  {/* Nút Phê Duyệt / Từ Chối dành riêng cho ADMIN */}
+                  {role === 'ADMIN' && house.status === 'PENDING_APPROVAL' && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleApproveHouse(house.code)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 rounded-xl shadow-sm transition btn-press cursor-pointer"
+                        title="Phê duyệt cơ sở nhà trọ đưa vào hoạt động"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Duyệt Cơ Sở Ngay</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRejectHouse(house.code)}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 px-3 py-1.5 rounded-xl transition btn-press cursor-pointer"
+                        title="Từ chối và gỡ bỏ cơ sở này"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Từ Chối</span>
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {/* Quyền quản trị sàn của Admin đối với cơ sở đã kích hoạt */}
+                    {role === 'ADMIN' && house.status !== 'PENDING_APPROVAL' && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleLockHouse(house)}
+                        className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl transition border cursor-pointer ${house.status === 'LOCKED'
                           ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200 shadow-xs'
                           : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
-                      }`}
-                      title={house.status === 'LOCKED' ? 'Mở khóa kích hoạt lại cơ sở đón khách' : 'Tạm khóa cơ sở (bảo trì / đại tu)'}
-                    >
-                      {house.status === 'LOCKED' ? (
-                        <>
-                          <Unlock className="w-3.5 h-3.5" />
-                          <span>Mở Khóa</span>
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Tạm Khóa</span>
-                        </>
-                      )}
-                    </button>
-                  )}
+                          }`}
+                        title={house.status === 'LOCKED' ? 'Mở khóa kích hoạt lại cơ sở đón khách' : 'Tạm khóa cơ sở (bảo trì / đại tu)'}
+                      >
+                        {house.status === 'LOCKED' ? (
+                          <>
+                            <Unlock className="w-3.5 h-3.5" />
+                            <span>Mở Khóa</span>
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Tạm Khóa</span>
+                          </>
+                        )}
+                      </button>
+                    )}
 
-                  {/* Quyền của Chủ trọ phụ trách cơ sở: Tạm khóa, Biểu giá, Sửa, Xóa */}
-                  {canManageHouse(house) ? (
-                    <>
-                      {/* Nút Tạm Khóa / Mở Khóa Cơ Sở */}
-                      {house.status !== 'PENDING_APPROVAL' && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleLockHouse(house)}
-                          className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl transition border cursor-pointer ${
-                            house.status === 'LOCKED'
+                    {/* Quyền của Chủ trọ phụ trách cơ sở: Tạm khóa, Biểu giá, Sửa, Xóa */}
+                    {canManageHouse(house) ? (
+                      <>
+                        {/* Nút Tạm Khóa / Mở Khóa Cơ Sở */}
+                        {house.status !== 'PENDING_APPROVAL' && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleLockHouse(house)}
+                            className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl transition border cursor-pointer ${house.status === 'LOCKED'
                               ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200 shadow-xs'
                               : 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
-                          }`}
-                          title={house.status === 'LOCKED' ? 'Mở khóa kích hoạt lại cơ sở đón khách' : 'Tạm khóa cơ sở (bảo trì / đại tu)'}
+                              }`}
+                            title={house.status === 'LOCKED' ? 'Mở khóa kích hoạt lại cơ sở đón khách' : 'Tạm khóa cơ sở (bảo trì / đại tu)'}
+                          >
+                            {house.status === 'LOCKED' ? (
+                              <>
+                                <Unlock className="w-3.5 h-3.5" />
+                                <span>Mở Khóa</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>Tạm Khóa</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedHouseForConfig(house.code);
+                            setServiceConfigModalOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-purple-50 hover:text-purple-700 px-2.5 py-1.5 rounded-xl transition border border-slate-200 cursor-pointer"
+                          title="UC-S01B: Cài đặt Biểu giá dịch vụ chi nhánh"
                         >
-                          {house.status === 'LOCKED' ? (
-                            <>
-                              <Unlock className="w-3.5 h-3.5" />
-                              <span>Mở Khóa</span>
-                            </>
-                          ) : (
-                            <>
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>Tạm Khóa</span>
-                            </>
-                          )}
+                          <Receipt className="w-3.5 h-3.5" />
+                          <span>Biểu giá</span>
                         </button>
-                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedHouseForConfig(house.code);
-                          setServiceConfigModalOpen(true);
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 bg-slate-100 hover:bg-purple-50 hover:text-purple-700 px-2.5 py-1.5 rounded-xl transition border border-slate-200 cursor-pointer"
-                        title="UC-S01B: Cài đặt Biểu giá dịch vụ chi nhánh"
-                      >
-                        <Receipt className="w-3.5 h-3.5" />
-                        <span>Biểu giá</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditHouse(house)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-xl transition border border-indigo-200 cursor-pointer"
+                          title="Chỉnh sửa thông tin cơ sở nhà trọ"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          <span>Sửa</span>
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditHouse(house)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-xl transition border border-indigo-200 cursor-pointer"
-                        title="Chỉnh sửa thông tin cơ sở nhà trọ"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Sửa</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteHouse(house)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 rounded-xl transition border border-rose-200 cursor-pointer"
+                          title="Xóa vĩnh viễn cơ sở nhà trọ này"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Xóa</span>
+                        </button>
+                      </>
+                    ) : (
+                      role !== 'ADMIN' && (
+                        <span
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200"
+                          title={`Cơ sở này do ${house.manager || 'Quản lý khác'} phụ trách`}
+                        >
+                          <Lock className="w-3 h-3 text-slate-400" />
+                          <span>Chỉ xem ({house.manager || 'Nhân sự khác'})</span>
+                        </span>
+                      )
+                    )}
+                  </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteHouse(house)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 px-2.5 py-1.5 rounded-xl transition border border-rose-200 cursor-pointer"
-                        title="Xóa vĩnh viễn cơ sở nhà trọ này"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Xóa</span>
-                      </button>
-                    </>
-                  ) : (
-                    role !== 'ADMIN' && (
-                      <span
-                        className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200"
-                        title={`Cơ sở này do ${house.manager || 'Quản lý khác'} phụ trách`}
-                      >
-                        <Lock className="w-3 h-3 text-slate-400" />
-                        <span>Chỉ xem ({house.manager || 'Nhân sự khác'})</span>
-                      </span>
-                    )
-                  )}
+                  <Link
+                    to={`/rooms?house=${house.code}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 px-3.5 py-1.5 rounded-xl transition-all shadow-md shadow-purple-600/20 hover:scale-105"
+                  >
+                    <span>Xem {house.totalRooms} phòng {house.code}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
                 </div>
-
-                <Link
-                  to={`/rooms?house=${house.code}`}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 px-3.5 py-1.5 rounded-xl transition-all shadow-md shadow-purple-600/20 hover:scale-105"
-                >
-                  <span>Xem {house.totalRooms} phòng {house.code}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </Link>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
         </div>
       )}
 
@@ -1476,11 +1467,10 @@ export default function BoardingHousesPage() {
                     key={idx}
                     type="button"
                     onClick={() => setNewHouse({ ...newHouse, imageUrl: preset.url })}
-                    className={`p-1.5 rounded-xl border text-left text-[10px] transition-all flex items-center gap-1.5 cursor-pointer ${
-                      newHouse.imageUrl === preset.url
-                        ? 'border-purple-600 bg-purple-50 text-purple-900 font-bold ring-1 ring-purple-600'
-                        : 'border-slate-200 hover:border-purple-300 bg-white text-slate-600'
-                    }`}
+                    className={`p-1.5 rounded-xl border text-left text-[10px] transition-all flex items-center gap-1.5 cursor-pointer ${newHouse.imageUrl === preset.url
+                      ? 'border-purple-600 bg-purple-50 text-purple-900 font-bold ring-1 ring-purple-600'
+                      : 'border-slate-200 hover:border-purple-300 bg-white text-slate-600'
+                      }`}
                   >
                     <img src={preset.url} alt={preset.label} className="w-6 h-6 rounded-md object-cover" />
                     <span className="truncate">{preset.label}</span>
@@ -1517,11 +1507,10 @@ export default function BoardingHousesPage() {
               placeholder="Ví dụ: Nhà Trọ Tây Hồ - Cơ Sở 4"
               value={newHouse.name}
               onChange={(e) => setNewHouse({ ...newHouse, name: e.target.value })}
-              className={`w-full bg-slate-50 border rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white font-semibold transition-colors ${
-                isNewNameDuplicate
-                  ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 bg-rose-50/40 text-rose-900'
-                  : 'border-slate-200 focus:border-purple-500'
-              }`}
+              className={`w-full bg-slate-50 border rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:bg-white font-semibold transition-colors ${isNewNameDuplicate
+                ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 bg-rose-50/40 text-rose-900'
+                : 'border-slate-200 focus:border-purple-500'
+                }`}
             />
             {isNewNameDuplicate && (
               <p className="text-[11px] text-rose-600 mt-1 font-medium">
@@ -1584,11 +1573,10 @@ export default function BoardingHousesPage() {
             <button
               type="submit"
               disabled={isNewNameDuplicate}
-              className={`px-5 py-2.5 text-xs font-bold rounded-xl shadow-md transition-all ${
-                isNewNameDuplicate
-                  ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
-                  : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-purple-600/25 btn-press'
-              }`}
+              className={`px-5 py-2.5 text-xs font-bold rounded-xl shadow-md transition-all ${isNewNameDuplicate
+                ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
+                : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white shadow-purple-600/25 btn-press'
+                }`}
             >
               Thêm Cơ Sở
             </button>
@@ -1655,11 +1643,10 @@ export default function BoardingHousesPage() {
                       key={idx}
                       type="button"
                       onClick={() => setEditHouseForm({ ...editHouseForm, imageUrl: preset.url })}
-                      className={`p-1.5 rounded-xl border text-left text-[10px] transition-all flex items-center gap-1.5 cursor-pointer ${
-                        editHouseForm.imageUrl === preset.url
-                          ? 'border-purple-600 bg-purple-50 text-purple-900 font-bold ring-1 ring-purple-600'
-                          : 'border-slate-200 hover:border-purple-300 bg-white text-slate-600'
-                      }`}
+                      className={`p-1.5 rounded-xl border text-left text-[10px] transition-all flex items-center gap-1.5 cursor-pointer ${editHouseForm.imageUrl === preset.url
+                        ? 'border-purple-600 bg-purple-50 text-purple-900 font-bold ring-1 ring-purple-600'
+                        : 'border-slate-200 hover:border-purple-300 bg-white text-slate-600'
+                        }`}
                     >
                       <img src={preset.url} alt={preset.label} className="w-5 h-5 rounded-md object-cover" />
                       <span className="truncate">{preset.label}</span>
@@ -1691,11 +1678,10 @@ export default function BoardingHousesPage() {
                   required
                   value={editHouseForm.name}
                   onChange={(e) => setEditHouseForm({ ...editHouseForm, name: e.target.value })}
-                  className={`w-full bg-slate-50 border rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white transition-colors ${
-                    isEditNameDuplicate
-                      ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 bg-rose-50/40 text-rose-900'
-                      : 'border-slate-200 focus:border-purple-500'
-                  }`}
+                  className={`w-full bg-slate-50 border rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white transition-colors ${isEditNameDuplicate
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20 bg-rose-50/40 text-rose-900'
+                    : 'border-slate-200 focus:border-purple-500'
+                    }`}
                 />
                 {isEditNameDuplicate && (
                   <p className="text-[11px] text-rose-600 mt-1 font-medium">
@@ -1784,11 +1770,10 @@ export default function BoardingHousesPage() {
                 <button
                   type="submit"
                   disabled={isEditNameDuplicate}
-                  className={`px-5 py-2 text-xs font-bold rounded-xl shadow-md transition-all ${
-                    isEditNameDuplicate
-                      ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
-                      : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white cursor-pointer'
-                  }`}
+                  className={`px-5 py-2 text-xs font-bold rounded-xl shadow-md transition-all ${isEditNameDuplicate
+                    ? 'bg-slate-300 text-slate-500 cursor-not-allowed shadow-none'
+                    : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white cursor-pointer'
+                    }`}
                 >
                   Lưu Thay Đổi
                 </button>
