@@ -65,7 +65,7 @@ export default function StaffDashboard() {
   const { boardingHouses: apiBoardingHouses = [] } = useData() || {};
 
   const { user } = useAuth();
-  const { invoices = [], tickets = [], rooms = [], tenants = [], revenueReport } = useData();
+  const { invoices = [], tickets = [], rooms = [], tenants = [], roomRequests = [], revenueReport } = useData();
 
   const staffManageableHouses = useMemo(() => {
     try {
