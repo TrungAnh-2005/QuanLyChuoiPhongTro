@@ -1,5 +1,6 @@
 package com.rental.contract.controller;
 
+import com.rental.contract.client.BillingClient;
 import com.rental.contract.client.RoomClient;
 import com.rental.contract.client.TenantClient;
 import com.rental.contract.dto.CreateContractRequest;
@@ -42,6 +43,7 @@ public class ContractWorkflowController {
     private final ContractService contracts;
     private final RoomClient rooms;
     private final TenantClient tenants;
+    private final BillingClient billing;
     private final ReservationService reservations;
     private final PlatformTransactionManager transactionManager;
 
@@ -136,6 +138,55 @@ public class ContractWorkflowController {
         return Map.of("success", true, "data", id);
     }
 
+    private record SettlementQuote(BigDecimal unpaidRentFee, BigDecimal deductionAmount,
+                                   BigDecimal refundAmount, BigDecimal amountDue) {}
+
+    @PostMapping("/settlements/{id}/preview")
+    public Object previewSettlement(
+            @PathVariable Long id, @RequestBody Map<String, BigDecimal> body,
+            @RequestHeader("X-User-Roles") String roles
+    ) {
+        manager(roles);
+        var settlement = findSettlement(id);
+        return Map.of("success", true, "data", quote(settlement, settlementContract(settlement), body));
+    }
+
+    private MoveOutSettlement findSettlement(Long id) {
+        return moveOutSettlementRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ thanh lý"));
+    }
+
+    private Contract settlementContract(MoveOutSettlement settlement) {
+        return contractRepository.findById(settlement.getContractId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng"));
+    }
+
+    private SettlementQuote quote(MoveOutSettlement settlement, Contract contract, Map<String, BigDecimal> body) {
+        BigDecimal damage = body.getOrDefault("damageFee", BigDecimal.ZERO);
+        BigDecimal utilities = body.getOrDefault("unpaidUtilitiesFee", BigDecimal.ZERO);
+        if (damage == null || utilities == null || damage.signum() < 0 || utilities.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số tiền phí không hợp lệ");
+        }
+
+        BigDecimal debt = BigDecimal.ZERO;
+        for (var invoice : billing.getSettlementInvoices(contract.getTenantId())) {
+            if (!contract.getId().equals(invoice.contractId())) continue;
+            if ("PARTIAL".equals(invoice.status())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Có hóa đơn đã thanh toán một phần. Cần đối soát số dư trước khi quyết toán.");
+            }
+            if ("UNPAID".equals(invoice.status()) || "OVERDUE".equals(invoice.status())) {
+                debt = debt.add(invoice.totalAmount());
+            }
+        }
+
+        BigDecimal deposit = settlement.isForfeitDeposit() || settlement.getDepositAmount() == null
+                ? BigDecimal.ZERO : settlement.getDepositAmount();
+        BigDecimal deduction = debt.add(damage).add(utilities);
+        BigDecimal net = deposit.subtract(deduction);
+        return new SettlementQuote(debt, deduction, net.max(BigDecimal.ZERO), net.negate().max(BigDecimal.ZERO));
+    }
+
     @PostMapping("/settlements/{id}/complete")
     @Transactional
     public Object settle(
@@ -145,26 +196,22 @@ public class ContractWorkflowController {
     ) {
         manager(roles);
 
-        MoveOutSettlement settlement = moveOutSettlementRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hồ sơ thanh lý"));
+        MoveOutSettlement settlement = findSettlement(id);
 
         if ("COMPLETED".equals(settlement.getRefundStatus())) {
             return Map.of("success", true, "data", id);
         }
 
-        BigDecimal deposit = settlement.getDepositAmount() != null ? settlement.getDepositAmount() : BigDecimal.ZERO;
+        var contract = settlementContract(settlement);
+        SettlementQuote quote = quote(settlement, contract, body);
+        BigDecimal displayedRefund = body.get("expectedRefundAmount");
+        if (displayedRefund != null && displayedRefund.compareTo(quote.refundAmount()) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Số tiền hoàn cọc đã thay đổi. Vui lòng kiểm tra lại số tiền trước khi xác nhận.");
+        }
         BigDecimal damage = body.getOrDefault("damageFee", BigDecimal.ZERO);
         BigDecimal utilities = body.getOrDefault("unpaidUtilitiesFee", BigDecimal.ZERO);
 
-        if (damage.signum() < 0 || utilities.signum() < 0) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Số tiền phí không hợp lệ");
-        }
-
-        BigDecimal deduction = damage.add(utilities);
-        BigDecimal refund = (settlement.isForfeitDeposit() ? BigDecimal.ZERO : deposit).subtract(deduction).max(BigDecimal.ZERO);
-
-        var contract = contractRepository.findById(settlement.getContractId())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng"));
         for (var member : tenants.getMembers().getData()) {
             if (settlement.getContractId().equals(member.contractId()) && "ACTIVE".equals(member.status())) {
                 tenants.updateMember(member.id(), Map.of("status", "MOVED_OUT"), "ROLE_STAFF");
@@ -176,8 +223,8 @@ public class ContractWorkflowController {
 
         settlement.setDamageFee(damage);
         settlement.setUnpaidUtilitiesFee(utilities);
-        settlement.setDeductionAmount(deduction);
-        settlement.setRefundAmount(refund);
+        settlement.setDeductionAmount(quote.deductionAmount());
+        settlement.setRefundAmount(quote.refundAmount());
         settlement.setRefundStatus("COMPLETED");
         settlement.setStatus("COMPLETED");
         settlement.setSettledAt(LocalDateTime.now());
@@ -323,7 +370,8 @@ public class ContractWorkflowController {
         }
         String type = ReservationService.normalizeType(req.type());
         Boolean forfeitDeposit = req.forfeitDeposit();
-        if ("CHECKOUT".equals(type)) {
+        if ("CHECKOUT".equals(type) || "RETURN".equals(type)) {
+            type = "CHECKOUT";
             if (req.contractId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu hợp đồng trả phòng");
             var contract = contractRepository.findForLeave(req.contractId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng"));
@@ -332,9 +380,14 @@ public class ContractWorkflowController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hợp đồng không khớp người đại diện và phòng đang thuê");
             }
             var existing = roomRequestRepository.findByTenantId(req.tenantId()).stream()
-                    .filter(q -> "CHECKOUT".equals(q.getType()) && req.contractId().equals(q.getContractId())
-                            && !"REJECTED".equals(q.getStatus()) && !"CANCELLED".equals(q.getStatus())).findFirst();
-            if (existing.isPresent()) return Map.of("success", true, "data", existing.get());
+                    .filter(q -> ("CHECKOUT".equals(q.getType()) || "RETURN".equals(q.getType()))
+                            && (req.contractId().equals(q.getContractId()) || req.targetRoomId().equals(q.getTargetRoomId()))
+                            && !"REJECTED".equals(q.getStatus()) && !"CANCELLED".equals(q.getStatus())
+                            && !"COMPLETED".equals(q.getStatus()) && !"SETTLED".equals(q.getStatus()))
+                    .findFirst();
+            if (existing.isPresent()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Bạn đã có đơn trả phòng đang chờ xử lý cho phòng này. Chỉ được nộp 1 đơn.");
+            }
             LocalDate date = req.moveOutDate() != null ? req.moveOutDate() : LocalDate.now();
             forfeitDeposit = contract.getEndDate() != null && date.isBefore(contract.getEndDate());
         }

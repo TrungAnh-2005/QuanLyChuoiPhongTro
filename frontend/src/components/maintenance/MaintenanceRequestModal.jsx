@@ -44,12 +44,15 @@ export default function MaintenanceRequestModal({ isOpen, onClose, onSubmit, new
         </div>
 
         <div>
-          <label className="block font-bold text-slate-700 mb-1">Danh mục thiết bị gặp sự cố *</label>
+          <label htmlFor="maintenance-category" className="block font-bold text-slate-700 mb-1">Loại khiếu nại / sự cố *</label>
           <select
+            id="maintenance-category"
+            required
             value={newTicket.category}
             onChange={(e) => updateField('category', e.target.value)}
             className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold"
           >
+            <option value="" disabled>Chọn loại khiếu nại</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.label}

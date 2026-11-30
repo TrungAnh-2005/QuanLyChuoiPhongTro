@@ -3,6 +3,7 @@ import EditPropertyModal from '../../../components/properties/EditPropertyModal.
 
 import { getHouseFullAddress } from '../property.presentation.js';
 import { roomBelongsToProperty } from '../property.catalog.js';
+import { isSameHouse, normalizeRoomNumber } from '../../rooms/room.rules.js';
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
@@ -17,6 +18,10 @@ import TrialExpiryBanner from '../../../components/subscriptions/TrialExpiryBann
 import { getTrialStatus } from '../../subscriptions/package.rules';
 
 const isZeroSandbox = true;
+const isSameRoom = (first, second) => {
+  const roomNumber = normalizeRoomNumber(first);
+  return roomNumber !== '' && roomNumber === normalizeRoomNumber(second);
+};
 
 
 
@@ -573,6 +578,7 @@ try {
       totalFloors: Number(newHouse.floors),
       totalRooms: targetRooms,
       status: initialStatus,
+      imageUrl: newHouse.imageUrl?.trim() || '/assets/images/house_cau_giay.jpg',
       facilities: [
         { facilityName: 'Khóa cổng vân tay' },
         { facilityName: 'Camera an ninh 24/7' },
@@ -593,7 +599,7 @@ try {
       createdAt: new Date().toLocaleString('vi-VN'),
       ...newHouse,
       code: newCode,
-      imageUrl: newHouse.imageUrl || '/assets/images/house_cau_giay.jpg',
+      imageUrl: savedHouse.imageUrl ?? payload.imageUrl,
       manager: assignedManager,
       managerPhone: assignedPhone,
       createdBy: creatorUser,

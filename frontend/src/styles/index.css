@@ -494,3 +494,23 @@
     scroll-behavior: auto !important;
   }
 }
+@media print {
+  #root:has(.admin-report) > div,
+  #root:has(.admin-report) main {
+    height: auto;
+    overflow: visible;
+  }
+
+  #root:has(.admin-report) :is(aside, header, nav) {
+    display: none;
+  }
+
+  #root:has(.admin-report) main {
+    padding: 0;
+    background: white;
+  }
+
+  #root:has(.admin-report) :has(> main) {
+    overflow: visible;
+  }
+}

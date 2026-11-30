@@ -38,7 +38,7 @@ export default function TenantsPage() {
   } = useData();
   const [pwdResetToast, setPwdResetToast] = useState(null);
   const [payingSaasInvoice, setPayingSaasInvoice] = useState(null);
-  const { user } = useAuth();
+  const { user, tenantRooms } = useAuth();
   const isStaffOrAdmin = user?.role === 'ADMIN' || user?.role === 'STAFF';
 
   // Xác định gói cước của Chủ trọ hiện tại
@@ -881,6 +881,8 @@ export default function TenantsPage() {
                     </tr>
                   ) : (
                     filteredTenants.map((t) => {
+                      const info = getTenantActiveInfo(t);
+                      const { isActuallyActive } = info;
                       const tenantRoomsList = t.rooms && t.rooms.length > 0
                         ? t.rooms
                         : (t.room ? [t.room] : []);

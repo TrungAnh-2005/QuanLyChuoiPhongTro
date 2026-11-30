@@ -6,10 +6,6 @@ import {
   Camera,
   UserCheck,
   Phone,
-  Zap,
-  Droplets,
-  Armchair,
-  Trash2,
   Search,
   ChevronRight,
   ChevronDown,
@@ -23,14 +19,8 @@ import { useData } from '../../../shared/data/RentalDataContext';
 import Modal from '../../../components/shared/Modal';
 import MaintenancePhotoPreview from '../../../components/maintenance/MaintenancePhotoPreview';
 import MaintenanceRequestModal from '../../../components/maintenance/MaintenanceRequestModal';
-
-const CATEGORIES = [
-  { id: 'ELECTRICITY', label: 'Hệ thống Điện (Đèn, điều hòa, quạt, ổ cắm)', shortLabel: 'Hệ thống Điện', icon: Zap, color: 'text-amber-700 bg-amber-50 border-amber-200' },
-  { id: 'WATER', label: 'Hệ thống Nước (Vòi, rò rỉ, bồn cầu, nóng lạnh)', shortLabel: 'Hệ thống Nước', icon: Droplets, color: 'text-blue-700 bg-blue-50 border-blue-200' },
-  { id: 'FURNITURE', label: 'Thiết bị Nội thất (Khóa cửa, giường, tủ, cửa sổ)', shortLabel: 'Nội thất', icon: Armchair, color: 'text-purple-700 bg-purple-50 border-purple-200' },
-  { id: 'SANITATION', label: 'Vệ sinh & Môi trường (Rác thải, cống rãnh)', shortLabel: 'Vệ sinh', icon: Trash2, color: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-  { id: 'OTHER', label: 'Sự cố khác', shortLabel: 'Sự cố khác', icon: Wrench, color: 'text-slate-700 bg-slate-50 border-slate-200' }
-];
+import { MAINTENANCE_CATEGORIES as CATEGORIES, getMaintenanceCategory } from '../maintenance.categories.js';
+import { sortMaintenanceRequests } from '../maintenance.queue.js';
 
 function formatReportDate(value) {
   if (!value) return '—';
@@ -102,7 +92,10 @@ function PriorityBadge({ priority }) {
 export default function StaffMaintenancePage() {
   const { boardingHouses: apiBoardingHouses = [] } = useData() || {};
   const { user } = useAuth();
-  const { tickets = [], createTicket, updateTicketStatus, addMaintenanceFeeToInvoice, rooms = [] } = useData();
+  const {
+    tickets = [], meterDisputes = [], createTicket, updateTicketStatus, resolveMeterDispute,
+    addMaintenanceFeeToInvoice, rooms = []
+  } = useData();
   const role = user?.role || 'STAFF';
   const isAdmin = role === 'ADMIN';
 
@@ -133,10 +126,13 @@ export default function StaffMaintenancePage() {
   const [selectedTicketId, setSelectedTicketId] = useState(null);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [disputeNotes, setDisputeNotes] = useState({});
+  const [busyDisputeId, setBusyDisputeId] = useState(null);
+  const [disputeActionError, setDisputeActionError] = useState('');
 
   const [newTicket, setNewTicket] = useState({
     room: 'P.101',
-    category: 'ELECTRICITY',
+    category: '',
     issue: '',
     tenant: 'Quản lý cơ sở',
     priority: 'MEDIUM',
@@ -155,7 +151,7 @@ export default function StaffMaintenancePage() {
   const handleCreateTicket = async (e) => {
     try {
       e.preventDefault();
-      if (!newTicket.issue) return;
+      if (!newTicket.issue.trim() || !newTicket.category) return;
       const targetRoomObj = (rooms || []).find((r) => r.number === newTicket.room);
       const resolvedHouseCode = targetRoomObj?.houseCode || (staffHouseCodes[0] || null);
 
@@ -172,7 +168,7 @@ export default function StaffMaintenancePage() {
       setShowModal(false);
       setNewTicket({
         room: 'P.101',
-        category: 'ELECTRICITY',
+        category: '',
         issue: '',
         tenant: 'Quản lý cơ sở',
         priority: 'MEDIUM',
@@ -216,13 +212,14 @@ export default function StaffMaintenancePage() {
           return false;
         });
 
-    return base.map((t) => {
+    const maintenanceRows = base.map((t) => {
       const roomObj = (rooms || []).find((r) => String(r.id) === String(t.roomId) || r.number === t.room);
       const houseObj = (apiBoardingHouses || []).find(
         (h) => String(h.id) === String(roomObj?.boardingHouseId) || (h.code && h.code === (t.houseCode || roomObj?.houseCode))
       );
       return {
         ...t,
+        sourceType: 'MAINTENANCE',
         resolvedRoom: t.room || roomObj?.number || (t.roomId ? `Phòng #${t.roomId}` : 'Khu vực chung'),
         resolvedHouseName: houseObj?.name || roomObj?.house || t.houseCode || 'Chưa xác định cơ sở',
         resolvedAddress: houseObj?.address || '',
@@ -231,7 +228,41 @@ export default function StaffMaintenancePage() {
         resolvedTechPhone: t.technicianPhone || t.note || ''
       };
     });
-  }, [tickets, staffHouseCodes, rooms, isAdmin, apiBoardingHouses]);
+
+    const disputeRows = (meterDisputes || []).filter((dispute) => {
+      if (isAdmin) return true;
+      if (!staffHouseCodes.length) return false;
+      if (dispute.houseCode && staffHouseCodes.includes(dispute.houseCode)) return true;
+      const disputeRoom = rooms.find((room) => String(room.id) === String(dispute.roomId));
+      return Boolean(disputeRoom?.houseCode && staffHouseCodes.includes(disputeRoom.houseCode));
+    }).map((dispute) => {
+      const roomObj = rooms.find((room) => String(room.id) === String(dispute.roomId));
+      const houseCode = dispute.houseCode || roomObj?.houseCode;
+      const houseObj = (apiBoardingHouses || []).find(
+        (house) => String(house.id) === String(roomObj?.boardingHouseId) || house.code === houseCode
+      );
+      const meterLabel = dispute.meterType === 'ELECTRICITY' ? 'điện' : 'nước';
+      return {
+        ...dispute,
+        id: `meter-dispute-${dispute.id}`,
+        disputeId: dispute.id,
+        sourceType: 'METER_DISPUTE',
+        category: dispute.meterType,
+        title: `Khiếu nại chỉ số ${meterLabel} kỳ ${dispute.recordedPeriod || ''}`,
+        issue: dispute.note || `Khách thuê phản ánh chỉ số ${meterLabel}.`,
+        priority: 'MEDIUM',
+        resolvedRoom: dispute.room || roomObj?.number || `Phòng #${dispute.roomId}`,
+        resolvedHouseName: houseObj?.name || roomObj?.house || houseCode || 'Chưa xác định cơ sở',
+        resolvedAddress: houseObj?.address || '',
+        resolvedReporter: dispute.tenantName || dispute.fullName || 'Khách thuê',
+        date: dispute.createdAt || dispute.createdDate || dispute.recordedPeriod,
+        ticketCode: `KN-${dispute.id}`,
+        houseCode
+      };
+    });
+
+    return [...maintenanceRows, ...disputeRows];
+  }, [tickets, meterDisputes, staffHouseCodes, rooms, isAdmin, apiBoardingHouses]);
 
   const statusCounts = useMemo(() => {
     const counts = { ALL: displayedTickets.length, PENDING: 0, IN_PROGRESS: 0, RESOLVED: 0 };
@@ -244,7 +275,7 @@ export default function StaffMaintenancePage() {
   }, [displayedTickets]);
 
   const filteredTickets = useMemo(() => {
-    return displayedTickets.filter((t) => {
+    const filtered = displayedTickets.filter((t) => {
       if (statusFilter === 'RESOLVED') {
         if (t.status !== 'RESOLVED' && t.status !== 'COMPLETED') return false;
       } else if (statusFilter !== 'ALL' && t.status !== statusFilter) {
@@ -268,6 +299,7 @@ export default function StaffMaintenancePage() {
       }
       return true;
     });
+    return sortMaintenanceRequests(filtered);
   }, [displayedTickets, statusFilter, searchQuery]);
 
   const openAssignModal = (ticket) => {
@@ -282,16 +314,29 @@ export default function StaffMaintenancePage() {
     });
   };
 
+  const handleResolveDispute = async (ticket, status) => {
+    if (busyDisputeId) return;
+    setBusyDisputeId(ticket.disputeId);
+    setDisputeActionError('');
+    try {
+      await resolveMeterDispute(ticket.disputeId, status, disputeNotes[ticket.disputeId] || '');
+    } catch (error) {
+      setDisputeActionError(error.message || 'Không thể cập nhật khiếu nại chỉ số.');
+    } finally {
+      setBusyDisputeId(null);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Yêu Cầu Sửa Chữa & Điều Phối Kỹ Thuật
+            Bảo trì &amp; Sự cố
           </h1>
           <p className="text-slate-500 text-sm mt-1 font-medium">
-            Theo dõi sự cố theo dạng bảng; nhấp vào từng hàng để mở rộng xem đầy đủ chi tiết phiếu ngay bên dưới.
+            Xử lý khiếu nại chỉ số và theo dõi các phiếu sửa chữa.
           </p>
         </div>
 
@@ -390,7 +435,7 @@ export default function StaffMaintenancePage() {
               <tbody className="divide-y divide-slate-100">
                 {filteredTickets.map((ticket) => {
                   const isSelected = String(ticket.id) === String(selectedTicketId);
-                  const cat = CATEGORIES.find((c) => c.id === ticket.category) || CATEGORIES[0];
+                  const cat = getMaintenanceCategory(ticket.category, `${ticket.title || ''} ${ticket.issue || ticket.description || ''}`);
                   const CatIcon = cat.icon;
                   return (
                     <Fragment key={ticket.id}>
@@ -403,7 +448,7 @@ export default function StaffMaintenancePage() {
                             : 'hover:bg-slate-50/90'
                         }`}
                       >
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className={`px-4 py-3.5 whitespace-nowrap border-l-4 ${cat.border}`}>
                           <div className="flex items-center gap-2">
                             {isSelected ? (
                               <ChevronDown className="w-4 h-4 text-purple-600 shrink-0" />
@@ -412,6 +457,9 @@ export default function StaffMaintenancePage() {
                             )}
                             <span className="font-extrabold text-purple-700 px-2 py-0.5 rounded-lg bg-purple-50 border border-purple-200">
                               {ticket.resolvedRoom}
+                            </span>
+                            <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-semibold ${cat.color}`}>
+                              <CatIcon className="size-3" />{cat.shortLabel}
                             </span>
                           </div>
                         </td>
@@ -437,7 +485,7 @@ export default function StaffMaintenancePage() {
                       {isSelected && (
                         <tr className="bg-slate-50/80">
                           <td colSpan={5} className="p-0 border-t border-purple-200/70">
-                            <div className="p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs border-l-4 border-purple-500 animate-in fade-in">
+                            <div className={`p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs border-l-4 ${cat.border} animate-in fade-in`}>
                               {/* Left: Ticket Content & Evidence */}
                               <div className="lg:col-span-7 space-y-3.5">
                                 <div className="flex items-center gap-2 flex-wrap">
@@ -456,6 +504,22 @@ export default function StaffMaintenancePage() {
                                     <h3 className="text-sm font-extrabold text-slate-900 mb-1">
                                       {ticket.title}
                                     </h3>
+                                  )}
+                                  {ticket.sourceType === 'METER_DISPUTE' && (
+                                    <div className={`mb-2 grid grid-cols-2 gap-2 rounded-xl border p-3 ${cat.color}`}>
+                                      <div>
+                                        <div className="text-[10px] font-bold uppercase tracking-wide opacity-70">Kỳ ghi nhận</div>
+                                        <strong>{ticket.recordedPeriod || '—'}</strong>
+                                      </div>
+                                      <div>
+                                        <div className="text-[10px] font-bold uppercase tracking-wide opacity-70">Chỉ số hệ thống</div>
+                                        <strong>{ticket.systemReading ?? '—'}</strong>
+                                      </div>
+                                      <div className="col-span-2">
+                                        <div className="text-[10px] font-bold uppercase tracking-wide opacity-70">Chỉ số khách phản ánh</div>
+                                        <strong>{ticket.reportedReading ?? '—'}</strong>
+                                      </div>
+                                    </div>
                                   )}
                                   <p className="text-sm text-slate-800 font-medium leading-relaxed bg-white border border-slate-200/80 rounded-xl p-3.5">
                                     {ticket.issue || ticket.description || 'Không có mô tả chi tiết.'}
@@ -530,6 +594,47 @@ export default function StaffMaintenancePage() {
 
                               {/* Right: Technician & Cost & Actions */}
                               <div className="lg:col-span-5 flex flex-col justify-between gap-3.5 bg-white border border-slate-200 rounded-2xl p-4">
+                                {ticket.sourceType === 'METER_DISPUTE' ? (
+                                  <div className="flex flex-col gap-3">
+                                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Xử lý khiếu nại chỉ số</div>
+                                    {ticket.resolutionNotes && (
+                                      <p className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-slate-700">
+                                        <span className="font-bold">Ghi chú xử lý: </span>{ticket.resolutionNotes}
+                                      </p>
+                                    )}
+                                    {ticket.status === 'PENDING' ? (
+                                      <>
+                                        <input
+                                          aria-label="Ghi chú xử lý khiếu nại"
+                                          value={disputeNotes[ticket.disputeId] || ''}
+                                          onChange={(event) => setDisputeNotes((current) => ({ ...current, [ticket.disputeId]: event.target.value }))}
+                                          placeholder="Ghi chú xử lý"
+                                          className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-purple-500 focus:outline-none"
+                                        />
+                                        {disputeActionError && <p role="alert" className="text-rose-600">{disputeActionError}</p>}
+                                        <div className="flex flex-wrap gap-2">
+                                          <button
+                                            type="button"
+                                            disabled={busyDisputeId !== null}
+                                            onClick={(event) => { event.stopPropagation(); handleResolveDispute(ticket, 'RESOLVED'); }}
+                                            className="rounded-xl bg-purple-600 px-3 py-2 font-bold text-white hover:bg-purple-700 disabled:opacity-50"
+                                          >
+                                            {busyDisputeId === ticket.disputeId ? 'Đang lưu…' : 'Đã xử lý'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={busyDisputeId !== null}
+                                            onClick={(event) => { event.stopPropagation(); handleResolveDispute(ticket, 'REJECTED'); }}
+                                            className="rounded-xl border border-slate-300 px-3 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                                          >Từ chối</button>
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <p className="text-sm font-semibold text-slate-600">Khiếu nại này đã được {ticket.status === 'REJECTED' ? 'từ chối' : 'xử lý'}.</p>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <>
                                 <div className="space-y-2.5">
                                   <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
                                     Thông tin điều phối & chi phí
@@ -600,6 +705,8 @@ export default function StaffMaintenancePage() {
                                     <span>Điều phối thợ & Cập nhật tiến độ</span>
                                   </button>
                                 </div>
+                                  </>
+                                )}
                               </div>
                             </div>
                           </td>

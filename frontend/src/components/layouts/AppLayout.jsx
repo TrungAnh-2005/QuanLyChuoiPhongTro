@@ -33,6 +33,7 @@ export default function AppLayout() {
 
   const role = user.role || 'ADMIN';
   const path = location.pathname;
+  const routePath = path.toLowerCase();
 
   // Kiểm tra hồ sơ KYC nếu user là ROLE_STAFF (Chủ trọ)
   const currentStaffProfile = role === 'STAFF'
@@ -59,21 +60,19 @@ export default function AppLayout() {
   // Check RBAC permissions theo chuẩn SRS-RENTAL-2026-V1.0
   const isTenantRestricted =
     !testMode && role === 'TENANT' &&
-    (path.startsWith('/houses') ||
-      path.startsWith('/tenants') ||
-      path.startsWith('/reports') ||
-      path.startsWith('/admin'));
+    (routePath.startsWith('/houses') ||
+      routePath.startsWith('/tenants') ||
+      routePath.startsWith('/reports') ||
+      routePath.startsWith('/admin'));
 
   const isStaffRestricted =
-    !testMode && role === 'STAFF' && path.startsWith('/admin');
+    !testMode && role === 'STAFF' && routePath.startsWith('/admin');
 
   // Quy định RBAC chuẩn Multi-tenant SaaS: Admin quản lý nền tảng đối tác và toàn bộ cơ sở toàn sàn,
   // không trực tiếp vận hành vi mô (sơ đồ phòng trọ cá nhân, khách thuê và ghi chỉ số điện nước)
-  const isAdminRestricted =
-    !testMode && role === 'ADMIN' &&
-    (path.startsWith('/meters') ||
-      path.startsWith('/rooms') ||
-      path.startsWith('/tenants'));
+  const isAdminRestricted = role === 'ADMIN' &&
+    ['/houses', '/rooms', '/meters', '/tenants', '/invoices', '/maintenance']
+      .some(route => routePath === route || routePath.startsWith(`${route}/`));
 
   // Bottom navigation items cho di động (Mobile Bottom Nav)
   const bottomNavItems =
@@ -123,15 +122,15 @@ export default function AppLayout() {
                 Trang Nghiệp Vụ Dành Cho Chủ Trọ (STAFF)
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mb-6 leading-relaxed">
-                Nghiệp vụ quản lý cơ sở tòa nhà, sơ đồ phòng trọ, danh sách khách thuê và ghi chỉ số điện nước thuộc quyền kinh doanh của <strong>Chủ trọ / Ban quản lý (ROLE_STAFF)</strong>. Quản trị viên nền tảng SaaS (ADMIN) chỉ quản trị đối tác Chủ trọ, hợp đồng dịch vụ phần mềm và cấu hình tích hợp chung.
+                Các trang vận hành cơ sở, phòng trọ, khách thuê, điện nước, hóa đơn khách thuê và bảo trì dành cho <strong>Chủ trọ / Ban quản lý (STAFF)</strong>. Admin dùng các mục quản trị nền tảng trong menu.
               </p>
               <div className="flex flex-col gap-2.5">
                 <Link
-                  to="/admin/landlords"
+                  to={routePath.startsWith('/houses') ? '/admin/houses' : routePath.startsWith('/invoices') ? '/admin/saas-invoices' : '/admin/landlords'}
                   className="inline-flex items-center justify-center gap-2 w-full py-3 px-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md shadow-indigo-600/20 transition-all btn-press"
                 >
                   <Users className="w-4 h-4" />
-                  <span>Quay Về Quản Trị Chủ Trọ</span>
+                  <span>Mở Mục Quản Trị</span>
                 </Link>
                 <Link
                   to="/"

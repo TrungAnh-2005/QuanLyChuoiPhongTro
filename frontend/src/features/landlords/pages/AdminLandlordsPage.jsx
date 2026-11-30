@@ -181,7 +181,7 @@ try {
       taxCode: ''
     });
 
-    showToast('Tạo tài khoản Chủ trọ và gửi email kích hoạt thành công (UC-A01)!');
+    showToast('Đã tạo tài khoản chủ trọ.');
 
 } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
 };

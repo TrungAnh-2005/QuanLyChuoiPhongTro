@@ -5,7 +5,6 @@ import {
   Mail,
   MessageSquare,
   CheckCircle2,
-  RefreshCw,
   Server,
   Save
 } from 'lucide-react';
@@ -18,71 +17,49 @@ export default function AdminIntegrationsPage() {
   } = useData();
 
   const [activeTab, setActiveTab] = useState('vnpay'); // vnpay | momo | aiOcr | smtp | smsOtp
-  const [configs, setConfigs] = useState(systemIntegrations);
-  const [testingKey, setTestingKey] = useState(null);
-  const [testResult, setTestResult] = useState(null);
+  const [drafts, setDrafts] = useState({});
+  const configs = { ...systemIntegrations, ...drafts };
+  const [saving, setSaving] = useState(false);
   const [saveToast, setSaveToast] = useState(false);
 
   const handleFieldChange = (section, field, value) => {
-    setConfigs((prev) => ({
+    setDrafts((prev) => ({
       ...prev,
       [section]: {
-        ...prev[section],
+        ...(prev[section] ?? systemIntegrations[section]),
         [field]: value
       }
     }));
   };
 
-  const handleTestConnection = async (key) => {
-    setTestingKey(key);
-    setTestResult(null);
-
-    // Giả lập gửi request kiểm tra kết nối tới Microservice tương ứng (UC-A02)
-    setTimeout(() => {
-      setTestingKey(null);
-      setTestResult({
-        key,
-        status: 'SUCCESS',
-        message:
-          key === 'aiOcr'
-            ? 'Kết nối thành công tới AI Vision Microservice! Phản hồi: OpenAI GPT-4o Vision Ready (Độ trễ: 180ms).'
-            : key === 'vnpay'
-            ? 'Xác thực chữ ký SHA-512 với cổng Sandbox VNPay thành công! Mã phản hồi: 00.'
-            : key === 'momo'
-            ? 'Kết nối cổng thanh toán MoMo Partner API thành công!'
-            : key === 'smtp'
-            ? 'Gửi email thử nghiệm qua SMTP host smtp.gmail.com thành công (TLS Handshake OK)!'
-            : 'Kiểm tra Brandname SMS OTP qua Viettel Telecom thành công! Số dư khả dụng: 15.400 SMS.'
-      });
-    }, 900);
-  };
-
   const handleSave = async (e) => {
-try {
-
     e.preventDefault();
+    if (saving) return;
     const cur = configs[activeTab] || {};
     if (cur.enabled !== false) {
       const missingCred =
         (activeTab === 'vnpay' && (!String(cur.tmnCode || '').trim() || !String(cur.hashSecret || '').trim())) ||
-        (activeTab === 'momo' && (!String(cur.partnerCode || '').trim() || !String(cur.accessKey || '').trim())) ||
+        (activeTab === 'momo' && (!String(cur.partnerCode || '').trim() || !String(cur.accessKey || '').trim() || !String(cur.secretKey || '').trim())) ||
         (activeTab === 'aiOcr' && !String(cur.apiKey || '').trim()) ||
-        (activeTab === 'smtp' && (!String(cur.host || '').trim() || !String(cur.username || '').trim())) ||
-        (activeTab === 'sms' && !String(cur.apiKey || '').trim());
+        (activeTab === 'smtp' && (!String(cur.host || '').trim() || !String(cur.fromEmail || '').trim())) ||
+        (activeTab === 'smsOtp' && (!String(cur.brandname || '').trim() || !String(cur.provider || '').trim()));
 
       if (missingCred) {
         alert('⚠️ Vui lòng nhập đầy đủ khóa API / thông tin xác thực bắt buộc trước khi lưu cấu hình đang kích hoạt!');
         return;
       }
     }
-    if (updateSystemIntegration) {
-      await updateSystemIntegration(activeTab, configs[activeTab]);
+    setSaving(true);
+    try {
+      await updateSystemIntegration(activeTab, cur);
+      setSaveToast(true);
+      setTimeout(() => setSaveToast(false), 3500);
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
+    } finally {
+      setSaving(false);
     }
-    setSaveToast(true);
-    setTimeout(() => setSaveToast(false), 3500);
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
+  };
 
   return (
     <div className="space-y-6">
@@ -90,7 +67,7 @@ try {
       {saveToast && (
         <div className="fixed top-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 bg-slate-900 text-white rounded-2xl shadow-2xl border border-slate-700 text-xs font-bold animate-bounce">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>Đã mã hóa và đồng bộ cấu hình sang Eureka Configuration Server!</span>
+          <span>Đã lưu cấu hình tích hợp.</span>
         </div>
       )}
 
@@ -117,10 +94,7 @@ try {
           </div>
 
           <button
-            onClick={() => {
-              setActiveTab('vnpay');
-              setTestResult(null);
-            }}
+            onClick={() => setActiveTab('vnpay')}
             className={`w-full flex items-center justify-between p-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'vnpay'
                 ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20 translate-x-1'
@@ -131,14 +105,10 @@ try {
               <CreditCard className="w-4 h-4" />
               <span>Cổng VNPay Sandbox</span>
             </div>
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
           </button>
 
           <button
-            onClick={() => {
-              setActiveTab('momo');
-              setTestResult(null);
-            }}
+            onClick={() => setActiveTab('momo')}
             className={`w-full flex items-center justify-between p-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'momo'
                 ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20 translate-x-1'
@@ -149,14 +119,10 @@ try {
               <span className="font-mono text-sm">💳</span>
               <span>Ví Điện Tử MoMo</span>
             </div>
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
           </button>
 
           <button
-            onClick={() => {
-              setActiveTab('aiOcr');
-              setTestResult(null);
-            }}
+            onClick={() => setActiveTab('aiOcr')}
             className={`w-full flex items-center justify-between p-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'aiOcr'
                 ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20 translate-x-1'
@@ -167,14 +133,10 @@ try {
               <Zap className="w-4 h-4 text-amber-400" />
               <span>AI Vision OCR Scanner</span>
             </div>
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
           </button>
 
           <button
-            onClick={() => {
-              setActiveTab('smtp');
-              setTestResult(null);
-            }}
+            onClick={() => setActiveTab('smtp')}
             className={`w-full flex items-center justify-between p-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'smtp'
                 ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20 translate-x-1'
@@ -185,14 +147,10 @@ try {
               <Mail className="w-4 h-4" />
               <span>Mail Server (SMTP)</span>
             </div>
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
           </button>
 
           <button
-            onClick={() => {
-              setActiveTab('smsOtp');
-              setTestResult(null);
-            }}
+            onClick={() => setActiveTab('smsOtp')}
             className={`w-full flex items-center justify-between p-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
               activeTab === 'smsOtp'
                 ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20 translate-x-1'
@@ -203,7 +161,6 @@ try {
               <MessageSquare className="w-4 h-4" />
               <span>SMS Brandname OTP</span>
             </div>
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
           </button>
         </div>
 
@@ -230,7 +187,7 @@ try {
                     </label>
                     <input
                       type="text"
-                      value={configs.vnpay?.tmnCode || 'RENTAL01'}
+                      value={configs.vnpay?.tmnCode ?? ''}
                       onChange={(e) =>
                         handleFieldChange('vnpay', 'tmnCode', e.target.value)
                       }
@@ -244,7 +201,7 @@ try {
                     </label>
                     <input
                       type="password"
-                      value={configs.vnpay?.hashSecret || '8F9A4E2B1C7D0E5F8A3B2C1D4E5F6A7B'}
+                      value={configs.vnpay?.hashSecret ?? ''}
                       onChange={(e) =>
                         handleFieldChange('vnpay', 'hashSecret', e.target.value)
                       }
@@ -259,7 +216,7 @@ try {
                   </label>
                   <input
                     type="text"
-                    value={configs.vnpay?.payUrl || 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html'}
+                    value={configs.vnpay?.payUrl ?? ''}
                     onChange={(e) =>
                       handleFieldChange('vnpay', 'payUrl', e.target.value)
                     }
@@ -289,7 +246,7 @@ try {
                     </label>
                     <input
                       type="text"
-                      value={configs.momo?.partnerCode || 'MOMO_RENTAL_PARTNER'}
+                      value={configs.momo?.partnerCode ?? ''}
                       onChange={(e) =>
                         handleFieldChange('momo', 'partnerCode', e.target.value)
                       }
@@ -303,7 +260,7 @@ try {
                     </label>
                     <input
                       type="text"
-                      value={configs.momo?.accessKey || 'F8B7C9D2E1A4'}
+                      value={configs.momo?.accessKey ?? ''}
                       onChange={(e) =>
                         handleFieldChange('momo', 'accessKey', e.target.value)
                       }
@@ -318,7 +275,7 @@ try {
                   </label>
                   <input
                     type="password"
-                    value={configs.momo?.secretKey || 'kL9@mN2#pQ5$rT8^vW1*'}
+                    value={configs.momo?.secretKey ?? ''}
                     onChange={(e) =>
                       handleFieldChange('momo', 'secretKey', e.target.value)
                     }
@@ -388,7 +345,7 @@ try {
                   </label>
                   <input
                     type="password"
-                    value={configs.aiOcr?.apiKey || 'sk-proj-rental-ocr-2026-***active'}
+                    value={configs.aiOcr?.apiKey ?? ''}
                     onChange={(e) =>
                       handleFieldChange('aiOcr', 'apiKey', e.target.value)
                     }
@@ -421,7 +378,7 @@ try {
                     </label>
                     <input
                       type="text"
-                      value={configs.smtp?.host || 'smtp.gmail.com'}
+                      value={configs.smtp?.host ?? ''}
                       onChange={(e) =>
                         handleFieldChange('smtp', 'host', e.target.value)
                       }
@@ -446,11 +403,11 @@ try {
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Tên Đăng Nhập / Email Người Gửi *
+                    Email Người Gửi *
                   </label>
                   <input
                     type="text"
-                    value={configs.smtp?.fromEmail || 'Hệ Thống Nhà Trọ <noreply@rental.vn>'}
+                    value={configs.smtp?.fromEmail ?? ''}
                     onChange={(e) =>
                       handleFieldChange('smtp', 'fromEmail', e.target.value)
                     }
@@ -480,7 +437,7 @@ try {
                     </label>
                     <input
                       type="text"
-                      value={configs.smsOtp?.brandname || 'NHATRO_VN'}
+                      value={configs.smsOtp?.brandname ?? ''}
                       onChange={(e) =>
                         handleFieldChange('smsOtp', 'brandname', e.target.value)
                       }
@@ -494,7 +451,7 @@ try {
                     </label>
                     <input
                       type="text"
-                      value={configs.smsOtp?.provider || 'Viettel Telecom SMS Gateway'}
+                      value={configs.smsOtp?.provider ?? ''}
                       onChange={(e) =>
                         handleFieldChange('smsOtp', 'provider', e.target.value)
                       }
@@ -505,41 +462,15 @@ try {
               </div>
             )}
 
-            {/* Test result feedback banner */}
-            {testResult && testResult.key === activeTab && (
-              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2.5 animate-fadeIn">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>{testResult.message}</span>
-              </div>
-            )}
-
             {/* Bottom Actions */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100">
               <button
-                type="button"
-                onClick={() => handleTestConnection(activeTab)}
-                disabled={testingKey === activeTab}
-                className="w-full sm:w-auto px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {testingKey === activeTab ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-600" />
-                    <span>Đang Gửi Request Kiểm Tra...</span>
-                  </>
-                ) : (
-                  <>
-                    <Zap className="w-3.5 h-3.5 text-purple-600" />
-                    <span>Kiểm Tra Kết Nối (Test Connection)</span>
-                  </>
-                )}
-              </button>
-
-              <button
                 type="submit"
+                disabled={saving}
                 className="w-full sm:w-auto px-6 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold rounded-xl shadow-md shadow-purple-600/25 transition-all btn-press flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Save className="w-4 h-4" />
-                <span>Lưu & Đồng Bộ Cấu Hình</span>
+                <span>{saving ? 'Đang lưu...' : 'Lưu cấu hình'}</span>
               </button>
             </div>
           </form>

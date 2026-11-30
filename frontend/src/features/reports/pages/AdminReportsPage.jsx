@@ -1,134 +1,98 @@
-import { useState, useMemo } from 'react';
-import {
-  BarChart3,
-  Download,
-  ArrowUpRight,
-  ShieldCheck
-} from 'lucide-react';
+import { useState } from 'react';
+import { BarChart3, Download } from 'lucide-react';
 import ReportPeriodFilter from '../../../components/reports/ReportPeriodFilter';
 import RevenueReportChart from '../../../components/reports/RevenueReportChart';
 import { useData } from '../../../shared/data/RentalDataContext';
+import { getAdminReportPeriods, summarizeAdminReport } from '../admin-report.js';
+
+const formatMoney = amount => `${amount.toLocaleString('vi-VN')} đ`;
 
 export default function AdminReportsPage() {
-  const isZeroSandbox = true;
-  const { rooms = [], invoices = [], landlords = [], saasInvoices = [], allInvoices = [] } = useData();
-
+  const { rooms = [], landlords = [], saasInvoices = [], allInvoices = [], microservices = [] } = useData();
   const [timeRange, setTimeRange] = useState('9_MONTHS');
-  const [pdfToast, setPdfToast] = useState(false);
-
-  const totalSaasRevenue = useMemo(() => {
-    return (saasInvoices || [])
-      .filter((i) => i.status === 'PAID')
-      .reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
-  }, [saasInvoices]);
-
-  const totalGmv = useMemo(() => {
-    return (invoices || [])
-      .filter((i) => i.status === 'PAID')
-      .reduce((sum, i) => sum + (Number(i.total) || 0), 0);
-  }, [invoices]);
-
-  const chartData = Array.from({length:12},(_,i)=>({month:`Tháng ${i+1}`,revenue:saasInvoices.filter(inv=>inv.status==='PAID' && Number((inv.paidAt || '').slice(5,7))===i+1).reduce((sum,inv)=>sum+Number(inv.amount),0)/1000000,profit:allInvoices.filter(inv=>inv.status==='PAID' && inv.month===i+1).reduce((sum,inv)=>sum+Number(inv.totalAmount),0)/1000000}));
+  const periods = getAdminReportPeriods();
+  const period = periods.find(option => option.id === timeRange);
+  const { totalSaasRevenue, totalGmv, chartData } = summarizeAdminReport(period.monthKeys, {
+    invoices: allInvoices,
+    saasInvoices
+  });
+  const activeLandlords = landlords.filter(landlord => landlord.status === 'ACTIVE').length;
+  const onlineServices = microservices.filter(service => service.status === 'UP').length;
+  const metrics = [
+    { label: 'Cước SaaS đã thu trong kỳ', value: formatMoney(totalSaasRevenue) },
+    { label: 'GMV hóa đơn khách thuê trong kỳ', value: formatMoney(totalGmv) },
+    { label: 'Chủ trọ đang hoạt động', value: activeLandlords, detail: `${rooms.length} phòng trên nền tảng` },
+    {
+      label: 'Dịch vụ trực tuyến hiện tại',
+      value: microservices.length ? `${onlineServices}/${microservices.length}` : 'Chưa có dữ liệu',
+      detail: 'Trạng thái từ Eureka'
+    }
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="space-y-6 admin-report">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <BarChart3 className="w-7 h-7 text-indigo-600" />
-            <span>Báo Cáo Toàn Nền Tảng SaaS</span>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-slate-900">
+            <BarChart3 className="h-7 w-7 text-indigo-600 print:hidden" />
+            Báo cáo toàn nền tảng SaaS
           </h1>
-          <p className="text-slate-500 text-sm mt-1 font-medium">
-            Tổng hợp doanh thu gói cước SaaS, số lượng chủ trọ và dòng tiền GMV toàn nền tảng.
+          <p className="mt-1 text-sm text-slate-500">
+            Kỳ báo cáo từ {chartData[0].month} đến {chartData.at(-1).month}
           </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => { setPdfToast(true); setTimeout(() => setPdfToast(false), 4000); }}
-            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs font-bold rounded-xl shadow-md shadow-indigo-600/25 transition-all btn-press cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span>Xuất Báo Cáo PDF</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700 print:hidden"
+        >
+          <Download className="h-4 w-4" />
+          In / Lưu PDF
+        </button>
       </div>
 
-      {pdfToast && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-xs font-bold flex items-center justify-between shadow-xs">
-          <span>✓ Xuất báo cáo tài chính SaaS toàn nền tảng định dạng PDF thành công!</span>
-          <button onClick={() => setPdfToast(false)} className="text-emerald-600 hover:text-emerald-900 cursor-pointer">✕</button>
-        </div>
-      )}
-
-      <ReportPeriodFilter value={timeRange} onChange={setTimeRange} />
-
-      {/* Admin SaaS KPIs */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Doanh Thu Thuê Phần Mềm (MRR)</div>
-          <div className="text-2xl font-black text-indigo-700 mt-2">
-            {isZeroSandbox
-              ? (totalSaasRevenue > 0 ? `${totalSaasRevenue.toLocaleString('vi-VN')} đ` : '0 đ')
-              : (totalSaasRevenue > 0 ? `${totalSaasRevenue.toLocaleString('vi-VN')} đ` : '54.200.000 đ')}
-          </div>
-          <div className={`text-xs font-bold mt-1 flex items-center gap-1 ${isZeroSandbox && totalSaasRevenue === 0 ? 'text-slate-400' : 'text-emerald-600'}`}>
-            <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>
-              {isZeroSandbox
-                ? (totalSaasRevenue > 0 ? '+100% bắt đầu phát sinh' : '0% (Chưa phát sinh doanh thu)')
-                : '+18.5% so với tháng trước'}
-            </span>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Chủ Trọ Đang Hoạt Động</div>
-          <div className="text-2xl font-black text-slate-900 mt-2">
-            {isZeroSandbox
-              ? `${landlords.filter((l) => l.status === 'ACTIVE' && l.packageCode && l.packageCode !== 'NONE').length} Chủ Trọ`
-              : `${landlords.length || 42} Chủ Trọ`}
-          </div>
-          <div className="text-xs text-slate-500 font-medium mt-1">
-            {isZeroSandbox
-              ? `Quản lý tổng cộng ${rooms.length} phòng trọ`
-              : 'Quản lý tổng cộng 380 phòng trọ'}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tổng Giao Dịch GMV Toàn Sàn</div>
-          <div className="text-2xl font-black text-blue-700 mt-2">
-            {isZeroSandbox
-              ? (totalGmv > 0 ? `${totalGmv.toLocaleString('vi-VN')} đ` : '0 đ')
-              : (totalGmv > 0 ? `${totalGmv.toLocaleString('vi-VN')} đ` : '750.000.000 đ')}
-          </div>
-          <div className="text-xs text-blue-600 font-medium mt-1">
-            {isZeroSandbox
-              ? (totalGmv > 0 ? 'Giao dịch mới phát sinh' : 'Chưa phát sinh giao dịch')
-              : 'Qua VietQR, VNPay, MoMo'}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Độ Tin Cậy Hệ Thống (SLA)</div>
-          <div className="text-2xl font-black text-emerald-700 mt-2">99.98%</div>
-          <div className="text-xs text-emerald-600 font-bold mt-1 flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>10 Microservices Healthy</span>
-          </div>
-        </div>
+      <div className="print:hidden">
+        <ReportPeriodFilter value={timeRange} onChange={setTimeRange} options={periods} />
       </div>
 
-      {/* Main Chart */}
-      <RevenueReportChart
-        data={chartData}
-        title="Xu Hướng Doanh Thu SaaS & Dòng Tiền GMV Toàn Sàn"
-        description="Số liệu doanh thu phần mềm SaaS & dòng tiền thanh toán toàn sàn qua cổng điện tử"
-        revenueLabel="Doanh thu phần mềm SaaS"
-        comparisonLabel="Dòng tiền GMV toàn sàn"
-      />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 print:grid-cols-2">
+        {metrics.map(({ label, value, detail }) => (
+          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="text-xs font-bold text-slate-500">{label}</div>
+            <div className="mt-2 text-2xl font-black text-slate-900">{value}</div>
+            {detail && <div className="mt-1 text-xs text-slate-500">{detail}</div>}
+          </div>
+        ))}
+      </div>
+
+      <div className="print:hidden">
+        <RevenueReportChart
+          data={chartData}
+          title="Doanh thu SaaS và GMV"
+          description="Cước SaaS theo tháng thu tiền và GMV theo tháng lập hóa đơn khách thuê đã thanh toán"
+          revenueLabel="Cước SaaS đã thu"
+          comparisonLabel="GMV hóa đơn khách thuê"
+        />
+      </div>
+
+      <table className="hidden w-full border-collapse text-left text-sm print:table">
+        <thead>
+          <tr className="border-b">
+            <th className="py-2">Tháng</th>
+            <th>Cước SaaS đã thu</th>
+            <th>GMV hóa đơn khách thuê</th>
+          </tr>
+        </thead>
+        <tbody>
+          {chartData.map(row => (
+            <tr key={row.month} className="border-b">
+              <td className="py-2">{row.month}</td>
+              <td>{formatMoney(row.revenue * 1000000)}</td>
+              <td>{formatMoney(row.profit * 1000000)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

@@ -21,7 +21,8 @@ export default function Navbar({ onOpenMobileMenu = () => {} }) {
   const dataContext = useData() || {};
   const role = user?.role || 'ADMIN';
 
-  const notifications = (dataContext.notifications || []).map(n => ({ ...n, desc: n.content, time: n.createdAt, link: n.type === 'INVOICE' ? '/invoices' : '/' }));
+  const invoicePath = role === 'ADMIN' ? '/admin/saas-invoices' : '/invoices';
+  const notifications = (dataContext.notifications || []).map(n => ({ ...n, desc: n.content, time: n.createdAt, link: n.type === 'INVOICE' ? invoicePath : '/' }));
 
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef(null);

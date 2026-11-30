@@ -1,5 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useData } from '../../shared/data/RentalDataContext';
+import api from '../../shared/api/client';
 import {
   ShieldAlert,
   CheckCircle2,
@@ -46,7 +47,7 @@ const getBankId = (name) => {
 };
 
 export default function MoveOutSettlementModal({ isOpen, onClose, settlement, room, contract }) {
-  const { settleMoveOut, utilityPrices, invoices = [] } = useData();
+  const { settleMoveOut, utilityPrices } = useData();
 
   // Khởi tạo checklist trang thiết bị
   const [equipmentList, setEquipmentList] = useState(
@@ -61,7 +62,7 @@ export default function MoveOutSettlementModal({ isOpen, onClose, settlement, ro
     newWater: 34
   });
 
-  const [isEarlyTermination, setIsEarlyTermination] = useState(false);
+  const isEarlyTermination = Boolean(settlement?.forfeitDeposit);
   const [formData, setFormData] = useState({
     damageFee: 0,
     damageDescription: '',
@@ -72,6 +73,9 @@ export default function MoveOutSettlementModal({ isOpen, onClose, settlement, ro
   const [copiedField, setCopiedField] = useState(null);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [previewVersion, setPreviewVersion] = useState(0);
 
   // Đơn giá điện nước
   const elecPrice = utilityPrices?.elec || 3500;
@@ -84,8 +88,6 @@ export default function MoveOutSettlementModal({ isOpen, onClose, settlement, ro
 
   useEffect(() => {
     if (settlement) {
-      setIsEarlyTermination(Boolean(settlement.forfeitDeposit));
-
       setFormData({
         damageFee: settlement.damageFee || 0,
         damageDescription: settlement.damageDescription || '',
@@ -153,20 +155,33 @@ export default function MoveOutSettlementModal({ isOpen, onClose, settlement, ro
 
 
   const originalDeposit = Number(settlement?.originalDeposit ?? settlement?.depositAmount ?? contract?.depositAmount ?? contract?.deposit ?? 0);
-  // Nếu trả trước hạn -> Tịch thu 100% tiền cọc (effectiveDeposit = 0)
-  const effectiveDeposit = isEarlyTermination ? 0 : originalDeposit;
   const damageFee = Number(formData.damageFee) || 0;
   const unpaidUtilitiesFee = Number(formData.unpaidUtilitiesFee) || 0;
+  const settlementId = settlement?.id;
+  const previewKey = JSON.stringify([settlementId, damageFee, unpaidUtilitiesFee, previewVersion]);
+  const currentPreview = preview?.key === previewKey ? preview : null;
+  const quote = currentPreview?.data;
+  const unpaidRentFee = Number(quote?.unpaidRentFee ?? 0);
+  const calculatedRefund = Number(quote?.refundAmount ?? 0);
+  const tenantMustPayExtra = Number(quote?.amountDue ?? 0);
 
-  // Tiền cọc thực trả lại cho khách (Cấn trừ tiền phòng nợ + điện nước + đồ đạc hư hỏng)
-  const calculatedRefund = isEarlyTermination
-    ? 0
-    : Math.max(0, effectiveDeposit - unpaidRentFee - damageFee - unpaidUtilitiesFee);
-
-  // Số tiền khách phải đóng bù (nếu cọc không đủ bù hoặc trước hạn mất cọc mà còn nợ nần)
-  const tenantMustPayExtra = isEarlyTermination
-    ? unpaidRentFee + damageFee + unpaidUtilitiesFee
-    : Math.max(0, unpaidRentFee + damageFee + unpaidUtilitiesFee - effectiveDeposit);
+  useEffect(() => {
+    if (!isOpen || !settlementId || damageFee < 0 || unpaidUtilitiesFee < 0) return;
+    const request = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await api.post(`/contracts/settlements/${settlementId}/preview`,
+          { damageFee, unpaidUtilitiesFee }, { signal: request.signal });
+        if (!request.signal.aborted) setPreview({ key: previewKey, data: response.data });
+      } catch (err) {
+        if (!request.signal.aborted) setPreview({ key: previewKey, error: err.message });
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      request.abort();
+    };
+  }, [isOpen, settlementId, damageFee, unpaidUtilitiesFee, previewKey]);
 
   const bankAccount = settlement?.bankAccount || '0987654321';
   const bankName = settlement?.bankName || 'Vietcombank';
@@ -187,6 +202,7 @@ export default function MoveOutSettlementModal({ isOpen, onClose, settlement, ro
 try {
 
     e.preventDefault();
+    if (!quote || submitting || success) return;
     setError('');
 
     if (Number(formData.damageFee) < 0 || Number(formData.unpaidUtilitiesFee) < 0) {
@@ -195,6 +211,7 @@ try {
     }
 
     try {
+      setSubmitting(true);
       if (settlement?.id) {
         await settleMoveOut(settlement.id, {
           damageFee,
@@ -217,6 +234,9 @@ try {
       }, 1500);
     } catch (err) {
       setError(err.message || 'Lỗi khi thực hiện quyết toán hoàn cọc.');
+      setPreviewVersion(version => version + 1);
+    } finally {
+      setSubmitting(false);
     }
 
 } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
@@ -264,6 +284,15 @@ return (
             </div>
           )}
 
+          {currentPreview?.error && (
+            <p role="alert" className="text-rose-700">
+              {currentPreview.error}{' '}
+              <button type="button" className="underline" onClick={() => setPreviewVersion(version => version + 1)}>
+                Thử lại
+              </button>
+            </p>
+          )}
+
           {success && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs rounded-xl flex items-center gap-2 font-medium">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -280,13 +309,6 @@ return (
                   <span className={`px-2.5 py-1 rounded-lg font-bold text-xs ${isEarlyTermination ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}`}>
                     {isEarlyTermination ? '⚠️ Trả phòng trước hạn (Tịch thu cọc)' : '✅ Hết hạn hợp đồng (Được hoàn cọc)'}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsEarlyTermination(!isEarlyTermination)}
-                    className="text-[11px] text-purple-600 hover:text-purple-800 underline font-semibold cursor-pointer"
-                  >
-                    [Đổi sang {isEarlyTermination ? 'Hết hạn đúng cam kết' : 'Trả trước hạn mất cọc'}]
-                  </button>
                 </div>
               </div>
 
@@ -575,10 +597,11 @@ return (
                   <div className="flex justify-between items-center pt-1 border-t border-slate-100">
                     <span className="text-slate-500">Số tiền hoàn cọc:</span>
                     <div className="flex items-center gap-1.5">
-                      <strong className="font-mono font-black text-emerald-600 text-sm">{formatVND(calculatedRefund)}</strong>
+                      <strong className="font-mono font-black text-emerald-600 text-sm">{quote ? formatVND(calculatedRefund) : '—'}</strong>
                       <button
                         type="button"
                         onClick={() => copyToClipboard(calculatedRefund, 'amt')}
+                        disabled={!quote}
                         className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-indigo-600 cursor-pointer"
                         title="Sao chép số tiền"
                       >
@@ -610,7 +633,9 @@ return (
 
               {/* Mã VietQR động */}
               <div className="flex flex-col items-center justify-center p-3 bg-white border border-slate-200 rounded-xl">
-                {calculatedRefund > 0 ? (
+                {!quote ? (
+                  <p className="text-slate-500">{currentPreview?.error ? 'Chưa xác định được số tiền hoàn cọc.' : 'Đang tính tiền hoàn cọc…'}</p>
+                ) : calculatedRefund > 0 ? (
                   <div className="text-center">
                     <div className="p-2 bg-white rounded-xl shadow-xs border border-slate-100 inline-block mb-1.5">
                       <img
@@ -667,7 +692,7 @@ return (
               <span className="font-mono font-bold text-rose-400">-{formatVND(damageFee)}</span>
             </div>
 
-            <div className="pt-2.5 border-t border-white/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+            {quote && <div className="pt-2.5 border-t border-white/10 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
               <div>
                 <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider block">
                   {calculatedRefund > 0 ? '👉 TỔNG TIỀN CHỦ TRỌ HOÀN TRẢ KHÁCH:' : '👉 KHÔNG CÓ TIỀN CỌC HOÀN LẠI:'}
@@ -683,7 +708,7 @@ return (
               <div className="text-2xl font-black font-mono text-emerald-400">
                 {formatVND(calculatedRefund)}
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Trạng thái hoàn tiền */}
@@ -710,6 +735,7 @@ return (
             </button>
             <button
               type="submit"
+              disabled={!quote || submitting || success}
               className="px-5 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-md shadow-emerald-600/20 transition-all btn-press cursor-pointer flex items-center gap-1.5"
             >
               <CheckCircle2 className="w-4 h-4" />

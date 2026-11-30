@@ -14,16 +14,19 @@ export default function MeterDisputeModal({
   isOpen,
   onClose,
   roomNumber,
-  houseCode,
+  recordedPeriod,
   systemElec,
   systemWater,
   onSubmitDispute
 }) {
-  const [meterType, setMeterType] = useState('ELECTRICITY'); // 'ELECTRICITY' | 'WATER'
+  const [meterType, setMeterType] = useState('');
   const [actualReading, setActualReading] = useState('');
   const [note, setNote] = useState('');
   const [imagePreview, setImagePreview] = useState(null);
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const systemReading = meterType === 'ELECTRICITY' ? systemElec : systemWater;
 
   const handleImageChange = (e) => {
     const file = e.target.files?.[0];
@@ -36,28 +39,32 @@ export default function MeterDisputeModal({
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!actualReading) return;
-
-    if (onSubmitDispute) {
-      onSubmitDispute({
-        room: roomNumber,
-        houseCode: houseCode || 'CS-01',
+    if (!meterType || actualReading === '' || submitting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      await onSubmitDispute({
         meterType,
-        systemReading: meterType === 'ELECTRICITY' ? systemElec : systemWater,
+        systemReading,
         reportedReading: Number(actualReading),
         note,
-        imageUrl: imagePreview,
-        date: new Date().toLocaleDateString('vi-VN')
+        imageUrl: imagePreview
       });
+      setSubmitted(true);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setSubmitting(false);
     }
-
-    setSubmitted(true);
   };
 
   const handleResetAndClose = () => {
+    if (submitting) return;
     setSubmitted(false);
+    setMeterType('');
+    setError('');
     setActualReading('');
     setNote('');
     setImagePreview(null);
@@ -78,7 +85,7 @@ export default function MeterDisputeModal({
                 Phản Ánh Chỉ Số Sai Lệch (UC-T02)
               </h3>
               <p className="text-[11px] text-slate-500 font-mono">
-                Đối soát công tơ điện nước Phòng {roomNumber}
+                Phòng {roomNumber} · Kỳ {recordedPeriod}
               </p>
             </div>
           </div>
@@ -99,7 +106,7 @@ export default function MeterDisputeModal({
               Đã Gửi Phản Ánh Tới Chủ Trọ!
             </h4>
             <p className="text-xs text-slate-500 mb-5 max-w-xs mx-auto">
-              Ban Quản Lý cơ sở sẽ tiến hành đối soát ảnh chụp công tơ thực tế và hiệu chỉnh lại hóa đơn phòng của bạn trong vòng 24 giờ.
+              Theo dõi trạng thái và phản hồi của quản lý trong mục Bảo trì &amp; Sự cố.
             </p>
             <button
               onClick={handleResetAndClose}
@@ -110,14 +117,16 @@ export default function MeterDisputeModal({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="pt-4 space-y-4 text-xs">
+            {error && <p role="alert" className="text-rose-700">{error}</p>}
             {/* Choose type */}
             <div>
               <label className="block font-bold text-slate-700 mb-1.5">
-                Loại Đồng Hồ Cần Phản Ánh
+                Loại khiếu nại *
               </label>
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
+                  aria-pressed={meterType === 'ELECTRICITY'}
                   onClick={() => setMeterType('ELECTRICITY')}
                   className={`p-3 rounded-xl border flex items-center justify-center gap-2 font-bold transition-all cursor-pointer ${
                     meterType === 'ELECTRICITY'
@@ -131,6 +140,7 @@ export default function MeterDisputeModal({
 
                 <button
                   type="button"
+                  aria-pressed={meterType === 'WATER'}
                   onClick={() => setMeterType('WATER')}
                   className={`p-3 rounded-xl border flex items-center justify-center gap-2 font-bold transition-all cursor-pointer ${
                     meterType === 'WATER'
@@ -149,7 +159,7 @@ export default function MeterDisputeModal({
               <div>
                 <span className="text-slate-400 block text-[11px]">Chỉ số hệ thống báo:</span>
                 <span className="text-base font-black font-mono text-rose-600">
-                  {meterType === 'ELECTRICITY' ? `${systemElec} kWh` : `${systemWater} m³`}
+                  {meterType && systemReading != null ? `${systemReading} ${meterType === 'ELECTRICITY' ? 'kWh' : 'm³'}` : '—'}
                 </span>
               </div>
 
@@ -160,6 +170,8 @@ export default function MeterDisputeModal({
                 <input
                   type="number"
                   required
+                  min="0"
+                  step="0.01"
                   placeholder="Gõ số thực tế"
                   value={actualReading}
                   onChange={(e) => setActualReading(e.target.value)}
@@ -228,10 +240,11 @@ export default function MeterDisputeModal({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-bold rounded-xl shadow-md shadow-amber-600/25 transition-all btn-press flex items-center gap-1.5 cursor-pointer"
+                disabled={!meterType || submitting}
+                className="px-5 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-bold rounded-xl shadow-md shadow-amber-600/25 transition-all btn-press flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
-                <span>Gửi Khiếu Nại Đối Soát</span>
+                <span>{submitting ? 'Đang gửi…' : 'Gửi Khiếu Nại Đối Soát'}</span>
               </button>
             </div>
           </form>

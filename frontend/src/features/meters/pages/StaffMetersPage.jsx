@@ -1,4 +1,3 @@
-import WorkflowReviewPanel from '../../../components/contracts/WorkflowReviewPanel';
 import { filterManagedProperties } from '../../properties/property.rules.js';
 import { useState, useMemo } from 'react';
 import {
@@ -802,7 +801,6 @@ try {
           setTimeout(() => setSaveToast(null), 4000);
         }}
       />
-      <WorkflowReviewPanel type="disputes" />
     </div>
   );
 }

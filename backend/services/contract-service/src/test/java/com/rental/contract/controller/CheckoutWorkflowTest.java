@@ -1,5 +1,6 @@
 package com.rental.contract.controller;
 
+import com.rental.contract.client.BillingClient;
 import com.rental.contract.client.RoomClient;
 import com.rental.contract.client.TenantClient;
 import com.rental.contract.dto.ApiResponse;
@@ -28,10 +29,11 @@ class CheckoutWorkflowTest {
     final RoomRequestVoteRepository votes = mock(RoomRequestVoteRepository.class);
     final TenantClient tenants = mock(TenantClient.class);
     final RoomClient rooms = mock(RoomClient.class);
+    final BillingClient billing = mock(BillingClient.class);
     final ContractEventPublisher events = mock(ContractEventPublisher.class);
     final ContractServiceImpl service = new ContractServiceImpl(contracts, tenants, rooms, events);
     final com.rental.contract.service.ReservationService reservations = mock(com.rental.contract.service.ReservationService.class);
-    final ContractWorkflowController controller = new ContractWorkflowController(contracts, settlements, requests, votes, service, rooms, tenants, reservations, new LocalTransactionManager());
+    final ContractWorkflowController controller = new ContractWorkflowController(contracts, settlements, requests, votes, service, rooms, tenants, billing, reservations, new LocalTransactionManager());
     Contract contract;
     RoomRequest request;
 
@@ -87,6 +89,46 @@ class CheckoutWorkflowTest {
         verify(tenants).updateMember(30L, Map.of("status", "MOVED_OUT"), "ROLE_STAFF");
         verify(tenants).updateMember(31L, Map.of("status", "MOVED_OUT"), "ROLE_STAFF");
         verify(tenants, never()).updateMember(eq(32L), anyMap(), anyString());
+    }
+
+    @Test
+    void previewAndCompletionUseOnlyDebtFromTheSettlementContract() {
+        var settlement = approve();
+        when(settlements.findById(40L)).thenReturn(Optional.of(settlement));
+        when(billing.getSettlementInvoices(1L)).thenReturn(List.of(
+                new BillingClient.SettlementInvoice(10L, "OVERDUE", new BigDecimal("300000")),
+                new BillingClient.SettlementInvoice(10L, "PAID", new BigDecimal("100000")),
+                new BillingClient.SettlementInvoice(11L, "UNPAID", new BigDecimal("900000"))));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper()
+                .valueToTree(controller.previewSettlement(40L, Map.of(), "ROLE_STAFF"));
+        BigDecimal refund = new BigDecimal(json.path("data").path("refundAmount").asText());
+        assertEquals(0, new BigDecimal("3200000").compareTo(refund));
+        controller.settle(40L, Map.of("expectedRefundAmount", refund), "ROLE_STAFF");
+        assertEquals(0, refund.compareTo(settlement.getRefundAmount()));
+        assertEquals(new BigDecimal("300000"), settlement.getDeductionAmount());
+    }
+
+    @Test
+    void partialInvoicesWithoutBalancesCannotProduceARefundEstimate() {
+        var settlement = approve();
+        when(settlements.findById(40L)).thenReturn(Optional.of(settlement));
+        when(billing.getSettlementInvoices(1L)).thenReturn(List.of(
+                new BillingClient.SettlementInvoice(10L, "PARTIAL", new BigDecimal("300000"))));
+        assertThrows(ResponseStatusException.class, () -> controller.previewSettlement(40L, Map.of(), "ROLE_STAFF"));
+        assertThrows(ResponseStatusException.class, () -> controller.settle(40L, Map.of(), "ROLE_STAFF"));
+        assertEquals(ContractStatus.ACTIVE, contract.getStatus());
+        verifyNoInteractions(tenants, rooms, events);
+    }
+
+    @Test
+    void changedRefundIsRejectedBeforeEndingTheContract() {
+        var settlement = approve();
+        when(settlements.findById(40L)).thenReturn(Optional.of(settlement));
+        var conflict = assertThrows(ResponseStatusException.class, () ->
+                controller.settle(40L, Map.of("expectedRefundAmount", BigDecimal.ONE), "ROLE_STAFF"));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, conflict.getStatusCode());
+        assertEquals(ContractStatus.ACTIVE, contract.getStatus());
+        verifyNoInteractions(tenants, rooms, events);
     }
 
     @Test

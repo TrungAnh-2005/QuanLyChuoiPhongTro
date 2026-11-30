@@ -19,7 +19,7 @@ const palettes = {
   },
 };
 
-export default function ReportPeriodFilter({ value, onChange, color = 'indigo' }) {
+export default function ReportPeriodFilter({ value, onChange, color = 'indigo', options = ranges }) {
   const palette = palettes[color];
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs">
@@ -28,7 +28,7 @@ export default function ReportPeriodFilter({ value, onChange, color = 'indigo' }
         <span>Khoảng thời gian báo cáo:</span>
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        {ranges.map((t) => (
+        {options.map((t) => (
           <button
             key={t.id}
             onClick={() => onChange(t.id)}

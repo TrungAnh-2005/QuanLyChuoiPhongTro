@@ -75,13 +75,17 @@ class MaintenanceWorkflowTest {
 
         @Test
         void occupiedRoomRepairDoesNotClaimOrReleaseRoom() {
-                MaintenanceResponse created = service.createMaintenanceRequest(create(false));
+                var request = create(false);
+                request.setCategory("FURNITURE");
+                MaintenanceResponse created = service.createMaintenanceRequest(request);
                 assertEquals(Boolean.FALSE, created.getBlocksRental());
+                assertEquals("FURNITURE", persistedTicket.getCategory());
+                assertEquals("FURNITURE", created.getCategory());
                 MaintenanceRequest ticket = ticket(false, MaintenanceStatus.PENDING);
                 stubTicket(ticket);
                 when(rooms.getRoom(3L))
                                 .thenReturn(new RoomLookupResponse(true,
-                                                new RoomMaintenanceSnapshot(3L, "OCCUPIED", null)));
+                                                new RoomMaintenanceSnapshot("OCCUPIED", null)));
                 assertEquals(MaintenanceStatus.RESOLVED,
                                 service.updateMaintenanceStatus(17L, update(MaintenanceStatus.RESOLVED)).getStatus());
                 verify(rooms, never()).startMaintenance(anyLong(), any());
@@ -94,7 +98,7 @@ class MaintenanceWorkflowTest {
                 stubTicket(ticket);
                 when(rooms.getRoom(3L))
                                 .thenReturn(new RoomLookupResponse(true,
-                                                new RoomMaintenanceSnapshot(3L, "MAINTENANCE", null)));
+                                                new RoomMaintenanceSnapshot("MAINTENANCE", null)));
                 assertEquals(MaintenanceStatus.RESOLVED,
                                 service.updateMaintenanceStatus(17L, update(MaintenanceStatus.RESOLVED)).getStatus());
                 verify(rooms).finishMaintenance(3L, new RoomMaintenanceRequest(17L));

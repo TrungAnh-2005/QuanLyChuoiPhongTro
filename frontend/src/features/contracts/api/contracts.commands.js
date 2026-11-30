@@ -31,9 +31,12 @@ submitCheckoutRequest: input => {
       const contract = view.contracts.find(c => c.roomId === target.id && c.tenantId === ownerId && c.status === 'ACTIVE'
         && (!input.contractId || c.id === input.contractId));
       if (!contract) throw new Error('Không tìm thấy hợp đồng đang thuê của người đại diện phòng');
-      const existing = view.roomRequests.find(q => q.type === 'CHECKOUT' && q.contractId === contract.id
-        && ['PENDING', 'WAITING_ROOMMATES', 'APPROVED'].includes(q.status));
-      if (existing) return Promise.resolve({success:true,data:existing});
+      const closedCheckoutStatuses = new Set(['REJECTED', 'CANCELLED', 'COMPLETED', 'SETTLED']);
+      const existing = view.roomRequests.find(q => ['CHECKOUT', 'RETURN'].includes(q.type)
+        && !closedCheckoutStatuses.has(q.status)
+        && (String(q.contractId) === String(contract.id)
+          || (String(q.targetRoomId) === String(target.id) && String(q.tenantId) === String(ownerId))));
+      if (existing) throw new Error('Bạn đã có đơn trả phòng đang chờ xử lý cho phòng này. Chỉ được nộp 1 đơn.');
       return create('roomRequests', {type:'CHECKOUT',tenantId:ownerId,targetRoomId:target.id,contractId:contract.id,
         note:input.reason || '',forfeitDeposit:Boolean(input.forfeitDeposit),moveOutDate:isoDate(input.moveOutDate),
         bankAccount:input.refundAccountNumber || input.bankAccount,bankName:input.refundBank || input.bankName,
@@ -55,7 +58,11 @@ reviewRoommateRequest: (id, approved, reason = '') => {
 submitMoveOutNotice: input => { const c = input.contractId ? find(view.contracts,input.contractId) : view.contracts.find(c=>c.roomNumber === (input.roomNumber || input.room) && c.status === 'ACTIVE'); return create('moveOutSettlements',{contractId:c.id,roomId:c.roomId,tenantId:c.tenantId,moveOutDate:isoDate(input.moveOutDate),originalDeposit:c.depositAmount,refundAmount:c.depositAmount,reason:input.reason,bankAccount:input.bankAccount,bankName:input.bankName,accountHolder:input.accountHolder}); },
 settleMoveOut: async (id,input={}) => {
       const selected=find(view.moveOutSettlements,typeof id==='object'?id.id:id);
-      const result=data(await api.post(`/contracts/settlements/${selected.id}/complete`,{damageFee:Number(input.damageFee || 0),unpaidUtilitiesFee:Number(input.unpaidUtilitiesFee || 0)}));
+      const result=data(await api.post(`/contracts/settlements/${selected.id}/complete`,{
+        damageFee: Number(input.damageFee || 0),
+        unpaidUtilitiesFee: Number(input.unpaidUtilitiesFee || 0),
+        expectedRefundAmount: input.refundAmount
+      }));
       await refreshData();return {success:true,data:result};
     },
 leaveRoom: (number, _name, input = {}) => {

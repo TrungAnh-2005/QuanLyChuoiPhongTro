@@ -114,6 +114,18 @@ test('checkout requests retain active contract and explicit forfeiture details',
   assert.equal(calls.at(-1).body.moveOutDate, '2026-11-30');
 });
 
+test('checkout requests reject duplicate pending submission for the same contract', async () => {
+  const { actions, calls } = setup({
+    contracts: [{ id: 301, roomId: 101, tenantId: 201, status: 'ACTIVE' }],
+    roomRequests: [{ id: 901, type: 'CHECKOUT', contractId: 301, targetRoomId: 101, tenantId: 201, status: 'PENDING' }],
+  });
+  await assert.rejects(
+    async () => actions.submitCheckoutRequest({ roomId: 101, tenantId: 201, reason: 'Duplicate' }),
+    /chỉ được nộp 1 đơn/i
+  );
+  assert.equal(calls.length, 0);
+});
+
 test('the linked test tenant can leave and register again without a profile email', async () => {
   const user = { id: 2, tenantId: 201, role: 'TENANT', fullName: 'Test tenant' };
   const state = {
@@ -240,12 +252,23 @@ test('blocking maintenance is explicit while occupied repairs retain non-blockin
   const { actions, calls, refreshes } = setup();
   await actions.createTicket({ roomId: 101, title: 'Repair', description: 'Vacant room repair', blocksRental: true });
   await actions.updateTicketStatus(901, 'RESOLVED');
-  await actions.createTicket({ roomId: 101, tenantId: 201, title: 'Repair', description: 'Occupied repair' });
+  await actions.createTicket({ roomId: 101, tenantId: 201, category: 'FURNITURE', title: 'Repair', description: 'Occupied repair' });
   assert.equal(calls[0].body.blocksRental, true);
   assert.equal(Object.hasOwn(calls[0].body, 'tenantId'), false);
   assert.equal(calls[1].url, '/maintenance/901/status');
   assert.equal(calls[1].body.status, 'RESOLVED');
   assert.equal(calls[2].body.blocksRental, false);
   assert.equal(calls[2].body.tenantId, 201);
+  assert.equal(calls[2].body.category, 'FURNITURE');
   assert.equal(refreshes(), 3);
+});
+
+test('meter reports retain the selected type, room and historical period without inventing a system reading', async () => {
+  const { actions, calls } = setup();
+  await actions.submitMeterDispute({ roomId: 101, tenantId: 201, meterType: 'WATER',
+    recordedPeriod: '2026-10', reportedReading: 0.5 });
+  assert.deepEqual(calls[0], { method: 'post', url: '/meters/disputes', body: {
+    roomId: 101, tenantId: 201, recordedPeriod: '2026-10', meterType: 'WATER',
+    systemReading: null, reportedReading: 0.5,
+  } });
 });

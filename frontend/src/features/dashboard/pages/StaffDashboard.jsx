@@ -164,11 +164,27 @@ export default function StaffDashboard() {
     });
   }, [roomRequests, rooms, staffHouseCodes]);
 
-  const readyCheckoutRequests = staffCheckoutRequests.filter(
-    (r) => r.status === 'ROOMMATES_APPROVED' || r.status === 'PENDING'
+  const dedupeCheckoutRequests = (list) => {
+    const seen = new Set();
+    return list.filter((r) => {
+      const key = r.contractId != null
+        ? `contract:${r.contractId}`
+        : `room:${r.targetRoomId || r.targetRoom || r.currentRoom || r.id}:tenant:${r.tenantId || r.tenant || ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  const readyCheckoutRequests = dedupeCheckoutRequests(
+    staffCheckoutRequests.filter(
+      (r) => r.status === 'ROOMMATES_APPROVED' || r.status === 'PENDING'
+    )
   );
-  const votingCheckoutRequests = staffCheckoutRequests.filter(
-    (r) => r.status === 'WAITING_ROOMMATES'
+  const votingCheckoutRequests = dedupeCheckoutRequests(
+    staffCheckoutRequests.filter(
+      (r) => r.status === 'WAITING_ROOMMATES'
+    )
   );
 
   const openTicketsCount = tickets.filter((t) => {

@@ -3,6 +3,7 @@ package com.rental.maintenance.dto;
 import com.rental.maintenance.entity.MaintenancePriority;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.AssertTrue;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.AllArgsConstructor;
@@ -35,6 +36,9 @@ public class CreateMaintenanceRequest {
 
     @NotBlank(message = "Description is required")
     private String description;
+
+    @Pattern(regexp = "ELECTRICITY|WATER|FURNITURE|SANITATION|OTHER", message = "Invalid maintenance category")
+    private String category;
 
     private String imageUrl;
 

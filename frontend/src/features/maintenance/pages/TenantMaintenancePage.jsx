@@ -1,31 +1,34 @@
 import { useState, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Wrench,
   Plus,
   Camera,
   UserCheck,
-  Phone,
-  Zap,
-  Droplets,
-  Armchair,
-  Trash2
+  Phone
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
 import MaintenancePhotoPreview from '../../../components/maintenance/MaintenancePhotoPreview';
 import MaintenanceRequestModal from '../../../components/maintenance/MaintenanceRequestModal';
-
-const CATEGORIES = [
-  { id: 'ELECTRICITY', label: 'Hệ thống Điện (Đèn, điều hòa, quạt, ổ cắm)', icon: Zap, color: 'text-amber-600 bg-amber-50 border-amber-200' },
-  { id: 'WATER', label: 'Hệ thống Nước (Vòi, rò rỉ, bồn cầu, nóng lạnh)', icon: Droplets, color: 'text-blue-600 bg-blue-50 border-blue-200' },
-  { id: 'FURNITURE', label: 'Thiết bị Nội thất (Khóa cửa, giường, tủ, cửa sổ)', icon: Armchair, color: 'text-purple-600 bg-purple-50 border-purple-200' },
-  { id: 'SANITATION', label: 'Vệ sinh & Môi trường (Rác thải, cống rãnh)', icon: Trash2, color: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
-  { id: 'OTHER', label: 'Sự cố khác', icon: Wrench, color: 'text-slate-600 bg-slate-50 border-slate-200' }
-];
+import MeterDisputeModal from '../../../components/meters/MeterDisputeModal';
+import WorkflowReviewPanel from '../../../components/contracts/WorkflowReviewPanel';
+import { useTenantResidency } from '../../tenants/useTenantResidency';
+import { MAINTENANCE_CATEGORIES as CATEGORIES, getMaintenanceCategory } from '../maintenance.categories.js';
 
 export default function UserMaintenancePage() {
   const { user, tenantRooms } = useAuth();
-  const { tickets, createTicket, tenants, rooms = [] } = useData();
+  const { tickets, createTicket, tenants, rooms = [], readings = [], submitMeterDispute } = useData();
+  const { currentTenant: linkedTenant, rentedRooms } = useTenantResidency();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const dispute = location.state?.meterDispute;
+  const disputeRoom = rentedRooms.find(room => String(room.id) === String(dispute?.roomId));
+  const getSystemReading = type => disputeRoom
+    ? readings.filter(reading => String(reading.roomId) === String(disputeRoom.id)
+      && reading.meterType === type && reading.readingDate?.slice(0, 7) === dispute.recordedPeriod)
+      .sort((a, b) => b.readingDate.localeCompare(a.readingDate) || b.id - a.id)[0]?.newReading
+    : undefined;
 
   const isTenantNew = user?.username === 'tenant_new' || user?.fullName?.includes('Nam');
   const userRoom = !isTenantNew
@@ -55,7 +58,7 @@ export default function UserMaintenancePage() {
 
   const [newTicket, setNewTicket] = useState({
     room: myRentedRooms[0] || userRoom || 'Khu vực chung',
-    category: 'ELECTRICITY',
+    category: '',
     issue: '',
     tenant: user?.fullName || 'Khách thuê',
     priority: 'MEDIUM',
@@ -66,13 +69,16 @@ export default function UserMaintenancePage() {
 try {
 
     e.preventDefault();
-    if (!newTicket.issue) return;
+    if (!newTicket.issue.trim() || !newTicket.category) return;
     const targetRoomName = newTicket.room || myRentedRooms[0] || 'Khu vực chung';
-    const targetRoomObj = (rooms || []).find((r) => r.number === targetRoomName);
+    const targetRoomObj = rentedRooms.find(r => r.number === targetRoomName)
+      || rooms.find(r => r.number === targetRoomName);
     const resolvedHouseCode = targetRoomObj?.houseCode || null;
 
     await createTicket({
       room: targetRoomName,
+      roomId: targetRoomObj?.id,
+      tenantId: linkedTenant?.id,
       houseCode: resolvedHouseCode,
       category: newTicket.category,
       issue: newTicket.issue,
@@ -84,7 +90,7 @@ try {
     setShowModal(false);
     setNewTicket({
       room: myRentedRooms[0] || userRoom || 'Khu vực chung',
-      category: 'ELECTRICITY',
+      category: '',
       issue: '',
       tenant: user?.fullName || 'Khách thuê',
       priority: 'MEDIUM',
@@ -108,10 +114,10 @@ try {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Yêu Cầu Báo Hỏng Thiết Bị ({activeRentedRooms.length > 0 ? activeRentedRooms.map((r) => `P.${String(r).replace('P.', '')}`).join(', ') : 'Chưa Thuê Phòng'})
+            Bảo trì &amp; Sự cố
           </h1>
           <p className="text-slate-500 text-sm mt-1 font-medium">
-            Gửi yêu cầu sửa chữa thiết bị, đính kèm hình ảnh hiện trường đến ban quản lý cơ sở.
+            Gửi báo hỏng và theo dõi phản hồi về chỉ số điện nước.
           </p>
         </div>
 
@@ -128,7 +134,7 @@ try {
           className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-sm font-bold rounded-xl shadow-md shadow-purple-600/25 transition-all btn-press cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>Báo Hỏng Thiết Bị Kèm Ảnh</span>
+          <span>Tạo Khiếu Nại / Báo Hỏng</span>
         </button>
       </div>
 
@@ -168,13 +174,13 @@ try {
           </div>
         ) : (
           displayedTickets.map((ticket, idx) => {
-            const cat = CATEGORIES.find((c) => c.id === ticket.category) || CATEGORIES[0];
+            const cat = getMaintenanceCategory(ticket.category);
             const CatIcon = cat.icon;
 
             return (
               <div
                 key={ticket.id}
-                className={`bg-white border border-slate-200/80 rounded-2xl p-5 card-interactive stagger-item stagger-${(idx % 4) + 1} flex flex-col justify-between shadow-xs`}
+                className={`bg-white border-2 ${cat.border} rounded-2xl p-5 card-interactive stagger-item stagger-${(idx % 4) + 1} flex flex-col justify-between shadow-xs`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -184,7 +190,7 @@ try {
                       </span>
                       <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${cat.color}`}>
                         <CatIcon className="w-3 h-3" />
-                        <span>{cat.id}</span>
+                        <span>{cat.shortLabel}</span>
                       </span>
                     </div>
 
@@ -283,6 +289,19 @@ try {
           })
         )}
       </div>
+
+      <WorkflowReviewPanel type="disputes" readOnly tenantId={linkedTenant?.id} />
+      {disputeRoom && <MeterDisputeModal
+        isOpen
+        roomNumber={disputeRoom.number}
+        recordedPeriod={dispute.recordedPeriod}
+        systemElec={getSystemReading('ELECTRICITY')}
+        systemWater={getSystemReading('WATER')}
+        onClose={() => navigate('/maintenance', { replace: true, state: null })}
+        onSubmitDispute={data => submitMeterDispute({
+          ...data, roomId: disputeRoom.id, tenantId: linkedTenant.id, recordedPeriod: dispute.recordedPeriod
+        })}
+      />}
 
       {/* Modal Tạo Phiếu Báo Hỏng Kèm Ảnh */}
       <MaintenanceRequestModal

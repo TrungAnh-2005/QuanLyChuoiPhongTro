@@ -43,7 +43,7 @@ public class MeterDispute {
     @Column(columnDefinition = "TEXT")
     private String note;
 
-    @Column(name = "image_url", length = 500)
+    @Column(name = "image_url", columnDefinition = "MEDIUMTEXT")
     private String imageUrl;
 
     @Column(length = 20)

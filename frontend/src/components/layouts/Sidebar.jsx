@@ -16,6 +16,9 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../features/auth/AuthContext';
 import { useTenantResidency } from '../../features/tenants/useTenantResidency';
+import { useData } from '../../shared/data/RentalDataContext';
+import NavCountBadge from '../shared/NavCountBadge';
+import { getPendingMaintenanceCount } from '../../features/maintenance/maintenance.queue.js';
 
 const adminNavItems = [
   { name: 'Tổng Quan Nền Tảng', path: '/', icon: LayoutDashboard },
@@ -39,77 +42,19 @@ const staffNavItems = [
   { name: 'Báo Cáo Doanh Thu Cơ Sở', path: '/reports', icon: BarChart3 },
 ];
 
-const getTenantNavItems = (isAssociatedWithLandlord = false) => [
+const tenantNavItems = [
   { name: 'Cổng Khách Thuê & Hợp Đồng', path: '/', icon: LayoutDashboard },
   { name: 'Tìm phòng trọ', path: '/rooms', icon: Building2 },
   { name: 'Chỉ Số Điện Nước (Đối Soát)', path: '/meters', icon: Zap },
   { name: 'Hóa Đơn & Tiền Phòng', path: '/invoices', icon: Receipt },
-  { name: 'Báo Hỏng & Sửa Chữa', path: '/maintenance', icon: Wrench },
+  { name: 'Bảo Trì & Sự Cố', path: '/maintenance', icon: Wrench },
 ];
 
 export default function Sidebar({ isOpen = false, onClose = () => {} }) {
   const { user } = useAuth();
   const { hasActiveRental } = useTenantResidency();
+  const { tickets = [], meterDisputes = [], rooms = [], boardingHouses = [] } = useData() || {};
   const role = user?.role || 'ADMIN';
-
-  // Kiểm tra khách đã thuê phòng hoặc đang ở chế độ cọc với chủ trọ chưa
-  const isAssociatedWithLandlord = React.useMemo(() => {
-    if (role !== 'TENANT' || !user) return false;
-    if (user.status === 'WAITING_ROOM' || user.status === 'INACTIVE') return false;
-
-    // 1. Kiểm tra tenantRooms từ localStorage (nguồn chuẩn sự thật)
-    try {
-      const s = localStorage.getItem('rental_tenant_rooms');
-      if (s) {
-        const parsed = JSON.parse(s);
-        const uNorm = (user.fullName || user.username || '').toLowerCase();
-        let myRooms = parsed[user.username] ?? (user.fullName ? parsed[user.fullName] : undefined);
-        if (myRooms === undefined) {
-          if (uNorm.includes('an')) myRooms = parsed.tenant1 ?? parsed['Nguyễn Văn An'];
-          else if (uNorm.includes('cường')) myRooms = parsed.tenant2 ?? parsed['Phạm Minh Cường'];
-          else if (uNorm.includes('nam')) myRooms = parsed.tenant_new ?? parsed['Hoàng Văn Nam'];
-        }
-        if (Array.isArray(myRooms)) {
-          if (myRooms.length === 0) return false;
-          if (myRooms.length > 0) return true;
-        }
-      }
-    } catch {}
-
-    // 2. Kiểm tra phòng đang thuê trực tiếp từ user
-    if (user.room || (user.rooms && user.rooms.length > 0)) {
-      try {
-        const s = localStorage.getItem('rental_tenant_rooms');
-        if (s) {
-          const parsed = JSON.parse(s);
-          const uNorm = (user.fullName || user.username || '').toLowerCase();
-          const rList = parsed[user.username] ?? (uNorm.includes('an') ? parsed.tenant1 : (uNorm.includes('cường') ? parsed.tenant2 : null));
-          if (Array.isArray(rList) && rList.length === 0) return false;
-        }
-      } catch {}
-      return true;
-    }
-
-    // 3. Kiểm tra đơn giữ chỗ / nộp cọc đang có hiệu lực (HOLDING hoặc PENDING)
-    try {
-      const sReq = localStorage.getItem('rental_room_requests');
-      if (sReq) {
-        const reqs = JSON.parse(sReq);
-        const uName = (user.fullName || '').toLowerCase().trim();
-        const uPhone = (user.phone || '').trim();
-        const hasDeposit = reqs.some((r) => {
-          if (r.status !== 'HOLDING' && r.status !== 'PENDING') return false;
-          if (r.type !== 'HOLD' && r.type !== 'RENT' && r.type !== 'NEW_RENT') return false;
-          const rTenant = (r.tenant || '').toLowerCase().trim();
-          const rPhone = (r.phone || '').trim();
-          return ((uName && rTenant.includes(uName)) || (uPhone && rPhone === uPhone));
-        });
-        if (hasDeposit) return true;
-      }
-    } catch {}
-
-    return false;
-  }, [role, user]);
 
   const navItems =
     role === 'TENANT'
@@ -143,6 +88,14 @@ export default function Sidebar({ isOpen = false, onClose = () => {} }) {
     } catch {}
     return 0;
   }, [role]);
+
+  const pendingMaintenanceCount = React.useMemo(() => getPendingMaintenanceCount({
+    tickets,
+    meterDisputes,
+    rooms,
+    boardingHouses,
+    user,
+  }), [tickets, meterDisputes, rooms, boardingHouses, user]);
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white/95 backdrop-blur-md text-slate-700">
@@ -215,14 +168,13 @@ export default function Sidebar({ isOpen = false, onClose = () => {} }) {
                   </div>
                   <span className="truncate flex-1">{item.name}</span>
                   {item.path === '/admin/houses' && role === 'ADMIN' && pendingHousesCount > 0 && (
-                    <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white animate-pulse shadow-xs">
-                      {pendingHousesCount}
-                    </span>
+                    <NavCountBadge count={pendingHousesCount} tone="amber" />
                   )}
                   {item.path === '/rooms' && role === 'STAFF' && staffPendingRequestsCount > 0 && (
-                    <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-600 text-white animate-pulse shadow-xs">
-                      {staffPendingRequestsCount}
-                    </span>
+                    <NavCountBadge count={staffPendingRequestsCount} />
+                  )}
+                  {item.path === '/maintenance' && role === 'STAFF' && pendingMaintenanceCount > 0 && (
+                    <NavCountBadge count={pendingMaintenanceCount} tone="rose" />
                   )}
                 </>
               )}

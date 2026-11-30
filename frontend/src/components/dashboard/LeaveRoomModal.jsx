@@ -5,7 +5,7 @@ import { X } from 'lucide-react';
 import { AlertTriangle } from 'lucide-react';
 import { Zap } from 'lucide-react';
 
-export default function LeaveRoomModal({ agreedForfeitLeave, handleSendLeave, hasUnpaidBillsForLeave, isRepresentative, leaveError, leaveModal, leaveReason, leaveSubmitting, leaveSuccess, myRoomNumber, otherRoommates, payInvoice, selectedSuccessor, setAgreedForfeitLeave, setLeaveModal, setLeaveReason, setLeaveSuccess, setPaySuccessToast, setSelectedSuccessor, totalUnpaidForLeave, unpaidInvoicesForLeave }) {
+export default function LeaveRoomModal({ agreedForfeitLeave, handleSendLeave, hasUnpaidBillsForLeave, isRepresentative, leaveError, leaveModal, leaveReason, leaveSubmitting, leaveSuccess, myRoomNumber, onPayInvoice, otherRoommates, selectedSuccessor, setAgreedForfeitLeave, setLeaveModal, setLeaveReason, setLeaveSuccess, setSelectedSuccessor, totalUnpaidForLeave, unpaidInvoicesForLeave }) {
   const close = () => {
     if (leaveSubmitting) return;
     setLeaveModal(null);
@@ -124,15 +124,7 @@ export default function LeaveRoomModal({ agreedForfeitLeave, handleSendLeave, ha
                           </div>
                           <button
                             type="button"
-                            onClick={async () => {
-try {
-
-                              await payInvoice(inv.id, 'SePay VietQR');
-                              setPaySuccessToast(`Đã thanh toán nhanh thành công hóa đơn ${inv.code}!`);
-                              setTimeout(() => setPaySuccessToast(null), 5000);
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
+                            onClick={() => onPayInvoice(inv)}
                             className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[11px] transition-all flex items-center gap-1 shadow-xs cursor-pointer btn-press"
                           >
                             <Zap className="w-3.5 h-3.5" />
