@@ -160,14 +160,6 @@ export default function UserMetersPage() {
       recorded: false,
       paid: false
     };
-    let startMonthNum = 1;
-    if (joinDateStr && joinDateStr.includes('/')) {
-      const parts = joinDateStr.split('/');
-      if (parts.length >= 3) {
-        startMonthNum = parseInt(parts[1], 10) || 1;
-        startYear = parseInt(parts[2], 10) || 2026;
-      }
-    }
 
     const currentYear = 2026;
     const currentMonthNum = parseInt((billingMonth || '2026-09').split('-')[1], 10) || 9;

@@ -1043,7 +1043,7 @@ export default function TenantsPage() {
                                       <Trash2 className="w-3.5 h-3.5 text-rose-600" />
                                       <span>Xóa hồ sơ</span>
                                     </button>
-                                  ))}
+                                  )}
                                 </>
                               )}
                             </div>

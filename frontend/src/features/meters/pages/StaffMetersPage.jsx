@@ -149,35 +149,9 @@ try {
     }
   }, [isZeroSandbox,apiBoardingHouses]);
 
-<<<<<<< HEAD
-  const staffManageableHouses = useMemo(() => {
-    if (user?.role !== 'STAFF') return dynamicHouses;
-    const u = (user?.username || '').toLowerCase();
-    return dynamicHouses.filter((h) => { if(user?.isTestMode) return true;
-      const created = (h.createdBy || '').toLowerCase();
-      const manager = (h.managerUsername || '').toLowerCase();
-      const code = (h.code || '').toUpperCase();
-      if (u === 'staff2') {
-        if (created === 'staff' || created === 'staff1' || manager === 'staff' || manager === 'staff1' || code.startsWith('S1-') || code === 'CS-01') return false;
-      }
-      if (u === 'staff' || u === 'staff1') {
-        if (created === 'staff2' || manager === 'staff2' || code.startsWith('S2-') || code === 'CS-02') return false;
-      }
-      if (created && created === u) return true;
-      if (manager && manager === u) return true;
-      if (user?.houseCode && h.code === user.houseCode) return true;
-      if (!isZeroSandbox) {
-        if (u === 'staff' && (h.code === 'CS-01' || !h.createdBy)) return true;
-        if (u === 'staff2' && h.code === 'CS-02') return true;
-      }
-      return false;
-    });
-  }, [dynamicHouses, user, isZeroSandbox]);
-=======
   const staffManageableHouses = useMemo(() => (
     user?.role === 'STAFF' ? filterManagedProperties(dynamicHouses, user) : dynamicHouses
   ), [dynamicHouses, user]);
->>>>>>> 7a1b603eff904e74c9702ba131564c34d5ab5733
 
   const staffHouseCodes = useMemo(() => {
     return staffManageableHouses.map((h) => h.code);
