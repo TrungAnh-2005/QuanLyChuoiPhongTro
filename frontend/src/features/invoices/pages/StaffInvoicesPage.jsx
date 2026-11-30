@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { filterManagedProperties } from '../../properties/property.rules.js';
 import {
   Receipt,
   CheckCircle,
@@ -15,14 +16,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
-import Modal from '../../../shared/ui/Modal';
-import BuySaasPackageModal from '../../subscriptions/components/BuySaasPackageModal';
-import TrialExpiryBanner from '../../subscriptions/components/TrialExpiryBanner';
+import Modal from '../../../components/shared/Modal';
+import BuySaasPackageModal from '../../../components/subscriptions/BuySaasPackageModal';
+import TrialExpiryBanner from '../../../components/subscriptions/TrialExpiryBanner';
 
 const isZeroSandbox = true;
 
 export default function StaffInvoicesPage({ forcedTab }) {
-  const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
+  const { boardingHouses: apiBoardingHouses = [] } = useData() || {};
 
   const { user } = useAuth();
   const {
@@ -67,8 +68,8 @@ export default function StaffInvoicesPage({ forcedTab }) {
       (user?.username === 'staff2'
         ? (landlords || []).find((l) => l.id === 2 || l.username === 'staff2')
         : landlords && landlords.length > 0
-        ? landlords[0]
-        : null)
+          ? landlords[0]
+          : null)
     );
   }, [user, landlords]);
 
@@ -81,16 +82,10 @@ export default function StaffInvoicesPage({ forcedTab }) {
       const saved = JSON.stringify(apiBoardingHouses);
       const dynamicHouses = saved ? JSON.parse(saved) : [];
       const u = (user?.username || '').toLowerCase();
-      return dynamicHouses.filter((h) => { if(user?.isTestMode) return true;
+      return dynamicHouses.filter((h) => {
+        if (user?.isTestMode) return true;
         const created = (h.createdBy || '').toLowerCase();
         const manager = (h.managerUsername || '').toLowerCase();
-        const code = (h.code || '').toUpperCase();
-        if (u === 'staff2') {
-          if (created === 'staff' || created === 'staff1' || manager === 'staff' || manager === 'staff1' || code.startsWith('S1-') || code === 'CS-01') return false;
-        }
-        if (u === 'staff' || u === 'staff1') {
-          if (created === 'staff2' || manager === 'staff2' || code.startsWith('S2-') || code === 'CS-02') return false;
-        }
         if (created && created === u) return true;
         if (manager && manager === u) return true;
         if (user?.houseCode && h.code === user.houseCode) return true;
@@ -103,7 +98,7 @@ export default function StaffInvoicesPage({ forcedTab }) {
     } catch {
       return [];
     }
-  }, [user,apiBoardingHouses]);
+  }, [user, apiBoardingHouses]);
 
   const staffHouseCodes = useMemo(() => staffManageableHouses.map((h) => h.code), [staffManageableHouses]);
 
@@ -120,43 +115,43 @@ export default function StaffInvoicesPage({ forcedTab }) {
   }, [saasInvoices, currentLandlord, user]);
 
   const handleConfirmPurchase = async (planData) => {
-try {
+    try {
 
-    setShowBuyPackageModal(false);
-    const targetLandlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
-    if (updateLandlordPackage) {
-      await updateLandlordPackage(targetLandlordId, planData.packageCode);
-    }
-    setBatchSentToast({
-      success: true,
-      message: `Đã cập nhật yêu cầu mua gói ${planData.packageName}. Hóa đơn mới đã được phát hành!`
-    });
-    setTimeout(() => setBatchSentToast(null), 4000);
+      setShowBuyPackageModal(false);
+      const targetLandlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
+      if (updateLandlordPackage) {
+        await updateLandlordPackage(targetLandlordId, planData.packageCode);
+      }
+      setBatchSentToast({
+        success: true,
+        message: `Đã cập nhật yêu cầu mua gói ${planData.packageName}. Hóa đơn mới đã được phát hành!`
+      });
+      setTimeout(() => setBatchSentToast(null), 4000);
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
+    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+  };
 
   const handlePaySaasConfirm = (saasInv) => {
     setSaasPaySimulated(true);
     setTimeout(async () => {
-try {
+      try {
 
-      await paySaasInvoice(saasInv.id, 'Chuyển khoản VietQR', saasInv.packageCode || 'ENTERPRISE', saasInv.landlordId || 1);
-      if (updateLandlordPackage) {
-        await updateLandlordPackage(saasInv.landlordId || (user?.username === 'staff2' ? 2 : 1), saasInv.packageCode || 'ENTERPRISE');
-      }
-      if (updateLandlordPackage) {
-        updateLandlordPackage(lId, pkgCode);
-      }
-      setPayingInvoice(null);
-      setBatchSentToast({
-        success: true,
-        message: `Nộp cước SaaS ${inv.code} (${Number(inv.total || inv.amount).toLocaleString('vi-VN')} đ) cho Admin qua ${methodLabel} thành công! Bản quyền đã được kích hoạt.`
-      });
-      setTimeout(() => setBatchSentToast(null), 5000);
+        await paySaasInvoice(saasInv.id, 'Chuyển khoản VietQR', saasInv.packageCode || 'ENTERPRISE', saasInv.landlordId || 1);
+        if (updateLandlordPackage) {
+          await updateLandlordPackage(saasInv.landlordId || (user?.username === 'staff2' ? 2 : 1), saasInv.packageCode || 'ENTERPRISE');
+        }
+        if (updateLandlordPackage) {
+          updateLandlordPackage(lId, pkgCode);
+        }
+        setPayingInvoice(null);
+        setBatchSentToast({
+          success: true,
+          message: `Nộp cước SaaS ${inv.code} (${Number(inv.total || inv.amount).toLocaleString('vi-VN')} đ) cho Admin qua ${methodLabel} thành công! Bản quyền đã được kích hoạt.`
+        });
+        setTimeout(() => setBatchSentToast(null), 5000);
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}, 1200);
+      } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+    }, 1200);
   };
 
   const handleBatchPublish = () => {
@@ -184,17 +179,17 @@ try {
   };
 
   const handleManualConfirmPay = async (invoiceId) => {
-try {
+    try {
 
-    await payInvoice(invoiceId, 'CASH');
-    setBatchSentToast({
-      success: true,
-      message: 'Đã xác nhận thu tiền mặt và gạch nợ hóa đơn thành công!'
-    });
-    setTimeout(() => setBatchSentToast(null), 3000);
+      await payInvoice(invoiceId, 'CASH');
+      setBatchSentToast({
+        success: true,
+        message: 'Đã xác nhận thu tiền mặt và gạch nợ hóa đơn thành công!'
+      });
+      setTimeout(() => setBatchSentToast(null), 3000);
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
+    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+  };
 
   // Tổng hợp hóa đơn tháng + hóa đơn cọc của các cơ sở Staff phụ trách
   const combinedStaffInvoices = useMemo(() => {
@@ -365,16 +360,15 @@ try {
                     {landlordPackageCode === 'ENTERPRISE'
                       ? 'Gói Doanh Nghiệp (ENTERPRISE)'
                       : landlordPackageCode === 'PRO'
-                      ? 'Gói Chuyên Nghiệp (PRO)'
-                      : landlordPackageCode === 'BASIC'
-                      ? 'Gói Cơ Bản (BASIC)'
-                      : 'Gói Dùng Thử 0đ (TRIAL)'}
+                        ? 'Gói Chuyên Nghiệp (PRO)'
+                        : landlordPackageCode === 'BASIC'
+                          ? 'Gói Cơ Bản (BASIC)'
+                          : 'Gói Dùng Thử 0đ (TRIAL)'}
                   </span>
-                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                    currentLandlord?.status === 'ACTIVE' && landlordPackageCode !== 'NONE'
+                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${currentLandlord?.status === 'ACTIVE' && landlordPackageCode !== 'NONE'
                       ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
                       : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  }`}>
+                    }`}>
                     {currentLandlord?.status === 'ACTIVE' && landlordPackageCode !== 'NONE'
                       ? 'Đang hoạt động (ACTIVE)'
                       : 'Dùng Thử / Chưa Kích Hoạt (TRIAL)'}
@@ -384,10 +378,10 @@ try {
                   {landlordPackageCode === 'ENTERPRISE'
                     ? 'Quyền lợi tài khoản: Quản lý không giới hạn cơ sở, Quota Không giới hạn phòng, AI Vision OCR nhận diện đồng hồ điện nước, Quét KYC CCCD, Cổng VietQR tự động gạch nợ 24/7 và ký Hợp đồng điện tử.'
                     : landlordPackageCode === 'PRO'
-                    ? 'Quyền lợi tài khoản: Quản lý không giới hạn cơ sở, Quota 100 phòng trọ, Cổng VietQR tự động gạch nợ 24/7, Xuất hóa đơn VAT và ký E-Sign.'
-                    : landlordPackageCode === 'BASIC'
-                    ? 'Quyền lợi tài khoản: Quản lý tối đa 2 cơ sở, Quota 30 phòng trọ, tính tiền phòng & chốt điện nước tự động, tạo mã QR VietQR.'
-                    : 'Tài khoản đang ở chế độ dùng thử 0đ (Tối đa 1 cơ sở, 10 phòng). Hãy mua gói bản quyền để mở khóa các tính năng cao cấp.'}
+                      ? 'Quyền lợi tài khoản: Quản lý không giới hạn cơ sở, Quota 100 phòng trọ, Cổng VietQR tự động gạch nợ 24/7, Xuất hóa đơn VAT và ký E-Sign.'
+                      : landlordPackageCode === 'BASIC'
+                        ? 'Quyền lợi tài khoản: Quản lý tối đa 2 cơ sở, Quota 30 phòng trọ, tính tiền phòng & chốt điện nước tự động, tạo mã QR VietQR.'
+                        : 'Tài khoản đang ở chế độ dùng thử 0đ (Tối đa 1 cơ sở, 10 phòng). Hãy mua gói bản quyền để mở khóa các tính năng cao cấp.'}
                 </p>
                 <div className="flex flex-wrap gap-4 text-xs text-purple-200/90 pt-1 font-mono">
                   <div>Hạn bản quyền: <strong className="text-white">31/12/2026</strong></div>
@@ -513,11 +507,10 @@ try {
               <button
                 key={fac.code}
                 onClick={() => setSelectedFacility(fac.code)}
-                className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                  selectedFacility === fac.code
+                className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${selectedFacility === fac.code
                     ? 'bg-purple-600 text-white shadow-md shadow-purple-600/25'
                     : 'text-slate-600 hover:text-purple-700 hover:bg-white/60'
-                }`}
+                  }`}
               >
                 <span>{fac.label}</span>
               </button>
@@ -598,33 +591,30 @@ try {
             <div className="px-4 py-3 bg-slate-100/70 border-b border-slate-200/80 flex items-center gap-2 overflow-x-auto">
               <button
                 onClick={() => setTenantInvoiceType('ALL')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  tenantInvoiceType === 'ALL'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${tenantInvoiceType === 'ALL'
                     ? 'bg-purple-600 text-white shadow-xs'
                     : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
-                }`}
+                  }`}
               >
                 <Receipt className="w-3.5 h-3.5" />
                 <span>Tất Cả Khoản Thu ({displayedTenantInvoices.length})</span>
               </button>
               <button
                 onClick={() => setTenantInvoiceType('MONTHLY')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  tenantInvoiceType === 'MONTHLY'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${tenantInvoiceType === 'MONTHLY'
                     ? 'bg-purple-600 text-white shadow-xs'
                     : 'bg-white text-slate-600 hover:bg-slate-200 border border-slate-200'
-                }`}
+                  }`}
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>Cước Hàng Tháng ({displayedTenantInvoices.filter(i => i.invoiceType === 'MONTHLY').length})</span>
               </button>
               <button
                 onClick={() => setTenantInvoiceType('DEPOSIT')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  tenantInvoiceType === 'DEPOSIT'
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${tenantInvoiceType === 'DEPOSIT'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-                }`}
+                  }`}
               >
                 <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
                 <span>Hóa Đơn / Phiếu Thu Cọc ({displayedTenantInvoices.filter(i => i.invoiceType === 'DEPOSIT').length})</span>
@@ -648,19 +638,18 @@ try {
                   <button
                     key={st}
                     onClick={() => setFilter(st)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
-                      filter === st
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${filter === st
                         ? 'bg-purple-600 text-white shadow-xs'
                         : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                    }`}
+                      }`}
                   >
                     {st === 'ALL'
                       ? 'Tất Cả'
                       : st === 'UNPAID'
-                      ? 'Chưa Đóng'
-                      : st === 'PAID'
-                      ? 'Đã Thu'
-                      : 'Chờ Chốt Số'}
+                        ? 'Chưa Đóng'
+                        : st === 'PAID'
+                          ? 'Đã Thu'
+                          : 'Chờ Chốt Số'}
                   </button>
                 ))}
               </div>

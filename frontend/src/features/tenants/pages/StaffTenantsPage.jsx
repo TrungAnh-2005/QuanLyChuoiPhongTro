@@ -1,19 +1,18 @@
-import ManualTenantModal from '../components/ManualTenantModal.jsx';
-import EditTenantModal from '../components/EditTenantModal.jsx';
-import TenantDetailsModal from '../components/TenantDetailsModal.jsx';
-import ArchiveTenantModal from '../components/ArchiveTenantModal.jsx';
-import ResetTenantPasswordModal from '../components/ResetTenantPasswordModal.jsx';
-import ResidenceStatusModal from '../components/ResidenceStatusModal.jsx';
+import ManualTenantModal from '../../../components/tenants/ManualTenantModal.jsx';
+import EditTenantModal from '../../../components/tenants/EditTenantModal.jsx';
+import TenantDetailsModal from '../../../components/tenants/TenantDetailsModal.jsx';
+import ArchiveTenantModal from '../../../components/tenants/ArchiveTenantModal.jsx';
+import ResetTenantPasswordModal from '../../../components/tenants/ResetTenantPasswordModal.jsx';
+import ResidenceStatusModal from '../../../components/tenants/ResidenceStatusModal.jsx';
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, Plus, Search, MapPin, ShieldCheck, Key, X, CheckCircle2, Edit3, Trash2, AlertCircle, Sparkles, Building2, Download, Clock } from 'lucide-react';
 import { useData } from '../../../shared/data/RentalDataContext';
 import { useAuth } from '../../auth/AuthContext';
 
-import UpgradePromptModal from '../../subscriptions/components/UpgradePromptModal';
-import BuySaasPackageModal from '../../subscriptions/components/BuySaasPackageModal';
-import PaymentModal from '../../payments/components/PaymentModal';
-import CreateTenantModal from '../components/CreateTenantModal';
+import UpgradePromptModal from '../../../components/subscriptions/UpgradePromptModal';
+import SaasPackageCheckout from '../../../components/subscriptions/SaasPackageCheckout';
+import CreateTenantModal from '../../../components/tenants/CreateTenantModal';
 
 const DEFAULT_FACILITIES = [
   { code: 'CS-01', name: 'Nhà Trọ Cầu Giấy - Cơ Sở 1', shortName: 'Cơ Sở 1 - Cầu Giấy' },
@@ -22,7 +21,7 @@ const DEFAULT_FACILITIES = [
 ];
 
 export default function TenantsPage() {
-  const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
+  const { boardingHouses: apiBoardingHouses = [] } = useData() || {};
 
   const {
     tenants,
@@ -36,13 +35,10 @@ export default function TenantsPage() {
     addRoomMember,
     updateTemporaryResidence,
     landlords = [],
-    createSaasInvoice,
-    paySaasInvoice,
-    updateLandlordPackage
   } = useData();
   const [pwdResetToast, setPwdResetToast] = useState(null);
   const [payingSaasInvoice, setPayingSaasInvoice] = useState(null);
-  const { user, tenantRooms = {} } = useAuth();
+  const { user } = useAuth();
   const isStaffOrAdmin = user?.role === 'ADMIN' || user?.role === 'STAFF';
 
   // Xác định gói cước của Chủ trọ hiện tại
@@ -73,7 +69,7 @@ export default function TenantsPage() {
     } catch {
       return isZeroSandbox ? [] : DEFAULT_FACILITIES;
     }
-  }, [isZeroSandbox,apiBoardingHouses]);
+  }, [isZeroSandbox, apiBoardingHouses]);
 
   const staffManageableHouses = useMemo(() => {
     if (user?.role !== 'STAFF') return facilities;
@@ -81,7 +77,8 @@ export default function TenantsPage() {
     try {
       const saved = JSON.stringify(apiBoardingHouses);
       const parsedHouses = saved ? JSON.parse(saved) : [];
-      return facilities.filter((h) => { if(user?.isTestMode) return true;
+      return facilities.filter((h) => {
+        if (user?.isTestMode) return true;
         const fullHouse = parsedHouses.find((ph) => ph.code === h.code);
         const created = (fullHouse?.createdBy || '').toLowerCase();
         const manager = (fullHouse?.managerUsername || '').toLowerCase();
@@ -104,7 +101,7 @@ export default function TenantsPage() {
     } catch {
       return facilities;
     }
-  }, [facilities, user, isZeroSandbox,apiBoardingHouses]);
+  }, [facilities, user, isZeroSandbox, apiBoardingHouses]);
 
   const staffHouseCodes = useMemo(() => staffManageableHouses.map((h) => h.code), [staffManageableHouses]);
 
@@ -116,7 +113,7 @@ export default function TenantsPage() {
   const [showUpgradeModal, setShowUpgradeModal] = useState(false);
   const [showBuyPackageModal, setShowBuyPackageModal] = useState(false);
 
-    const [activeTab, setActiveTab] = useState('CONTRACTS'); // 'CONTRACTS' | 'RESIDENTS'
+  const [activeTab, setActiveTab] = useState('CONTRACTS'); // 'CONTRACTS' | 'RESIDENTS'
   const [residentSearch, setResidentSearch] = useState('');
   const [residentFacilityFilter, setResidentFacilityFilter] = useState('ALL'); // 'ALL' | 'CS-01' | 'CS-02' | 'CS-03'
   const [residentStatusFilter, setResidentStatusFilter] = useState('ALL');
@@ -365,15 +362,15 @@ export default function TenantsPage() {
     try {
       const s = localStorage.getItem('rental_tenant_rooms');
       if (s) storedRoomsMap = JSON.parse(s);
-    } catch {}
+    } catch { }
 
     const resolvedMap = { ...storedRoomsMap, ...tenantRooms };
     const sessionRooms = resolvedMap[t.fullName] !== undefined
       ? resolvedMap[t.fullName]
       : (resolvedMap[t.phone] !== undefined
-          ? resolvedMap[t.phone]
-          : (t.email?.includes('an.nguyen') || t.fullName?.toLowerCase().includes('an') ? resolvedMap['tenant1'] || resolvedMap['Nguyễn Văn An'] : null));
-    
+        ? resolvedMap[t.phone]
+        : (t.email?.includes('an.nguyen') || t.fullName?.toLowerCase().includes('an') ? resolvedMap['tenant1'] || resolvedMap['Nguyễn Văn An'] : null));
+
     // Nếu session explicitly đặt rỗng [] -> khách đã trả phòng / chưa thuê phòng nào!
     const isSessionEmpty = Array.isArray(sessionRooms) && sessionRooms.length === 0;
 
@@ -382,7 +379,7 @@ export default function TenantsPage() {
       (c) =>
         c.status === 'ACTIVE' &&
         ((c.tenantName && (c.tenantName.toLowerCase().includes(tName) || tName.includes(c.tenantName.toLowerCase()))) ||
-         (c.tenantPhone && c.tenantPhone === t.phone))
+          (c.tenantPhone && c.tenantPhone === t.phone))
     );
 
     const roomsFromState = t.rooms && t.rooms.length > 0 ? t.rooms : (t.room ? [t.room] : []);
@@ -452,167 +449,167 @@ export default function TenantsPage() {
   }, [scopedTenants, searchTerm, statusFilter, contracts, tenantRooms]);
 
   const handleCreateTenant = async (e) => {
-try {
+    try {
 
-    e.preventDefault();
-    const trimmedName = String(newTenant.fullName || '').trim();
-    const cleanedCccd = String(newTenant.cccd || '').trim().replace(/\s+/g, '');
-    const cleanedPhone = String(newTenant.phone || '').trim().replace(/[\s.-]/g, '');
+      e.preventDefault();
+      const trimmedName = String(newTenant.fullName || '').trim();
+      const cleanedCccd = String(newTenant.cccd || '').trim().replace(/\s+/g, '');
+      const cleanedPhone = String(newTenant.phone || '').trim().replace(/[\s.-]/g, '');
 
-    if (!trimmedName || !cleanedCccd) {
-      setPwdResetToast({ type: 'ERROR', title: 'Thiếu Thông Tin', message: 'Vui lòng nhập đầy đủ Họ tên và Số CCCD!' });
-      setTimeout(() => setPwdResetToast(null), 4500);
-      return;
-    }
-    if (facilities.length === 0 || !manualHouseCode) {
-      setPwdResetToast({ type: 'ERROR', title: 'Chưa Có Cơ Sở', message: 'Bạn chưa tạo cơ sở/tòa nhà nào. Vui lòng tạo cơ sở trước khi thêm khách thuê!' });
-      setTimeout(() => setPwdResetToast(null), 5000);
-      return;
-    }
-    if (!/^\d{12}$/.test(cleanedCccd)) {
-      setPwdResetToast({ type: 'ERROR', title: 'Sai Định Dạng CCCD', message: 'Số CCCD gắn chip phải gồm đúng 12 chữ số!' });
-      setTimeout(() => setPwdResetToast(null), 4500);
-      return;
-    }
-    if (cleanedPhone && !/^(0|\+84)\d{9,10}$/.test(cleanedPhone)) {
-      setPwdResetToast({ type: 'ERROR', title: 'Sai Số Điện Thoại', message: 'Số điện thoại phải gồm 10–11 chữ số hợp lệ (bắt đầu bằng 0 hoặc +84)!' });
-      setTimeout(() => setPwdResetToast(null), 4500);
-      return;
-    }
-    const isDuplicateCccd = (tenants || []).some(
-      (t) => String(t.cccd || '').trim() === cleanedCccd && t.status === 'ACTIVE'
-    );
-    if (isDuplicateCccd) {
-      setPwdResetToast({ type: 'ERROR', title: 'Trùng Số CCCD', message: `Số CCCD ${cleanedCccd} đã tồn tại trên một hồ sơ khách thuê đang hiệu lực!` });
-      setTimeout(() => setPwdResetToast(null), 5000);
-      return;
-    }
-    if (!newTenant.room) {
-      setPwdResetToast({ type: 'ERROR', title: 'Chưa Chọn Phòng', message: 'Vui lòng chọn cơ sở có phòng trống và chọn phòng cần thuê!' });
-      setTimeout(() => setPwdResetToast(null), 5000);
-      return;
-    }
-    if (Number(newTenant.deposit) < 0) {
-      setPwdResetToast({ type: 'ERROR', title: 'Tiền Cọc Không Hợp Lệ', message: 'Số tiền đặt cọc không được là số âm!' });
-      setTimeout(() => setPwdResetToast(null), 4500);
-      return;
-    }
-    const selectedFacilityObj = facilities.find((f) => f.code === manualHouseCode);
-    const calculatedEnd = calculateContractEnd(newTenant.contractStart, newTenant.contractDuration);
+      if (!trimmedName || !cleanedCccd) {
+        setPwdResetToast({ type: 'ERROR', title: 'Thiếu Thông Tin', message: 'Vui lòng nhập đầy đủ Họ tên và Số CCCD!' });
+        setTimeout(() => setPwdResetToast(null), 4500);
+        return;
+      }
+      if (facilities.length === 0 || !manualHouseCode) {
+        setPwdResetToast({ type: 'ERROR', title: 'Chưa Có Cơ Sở', message: 'Bạn chưa tạo cơ sở/tòa nhà nào. Vui lòng tạo cơ sở trước khi thêm khách thuê!' });
+        setTimeout(() => setPwdResetToast(null), 5000);
+        return;
+      }
+      if (!/^\d{12}$/.test(cleanedCccd)) {
+        setPwdResetToast({ type: 'ERROR', title: 'Sai Định Dạng CCCD', message: 'Số CCCD gắn chip phải gồm đúng 12 chữ số!' });
+        setTimeout(() => setPwdResetToast(null), 4500);
+        return;
+      }
+      if (cleanedPhone && !/^(0|\+84)\d{9,10}$/.test(cleanedPhone)) {
+        setPwdResetToast({ type: 'ERROR', title: 'Sai Số Điện Thoại', message: 'Số điện thoại phải gồm 10–11 chữ số hợp lệ (bắt đầu bằng 0 hoặc +84)!' });
+        setTimeout(() => setPwdResetToast(null), 4500);
+        return;
+      }
+      const isDuplicateCccd = (tenants || []).some(
+        (t) => String(t.cccd || '').trim() === cleanedCccd && t.status === 'ACTIVE'
+      );
+      if (isDuplicateCccd) {
+        setPwdResetToast({ type: 'ERROR', title: 'Trùng Số CCCD', message: `Số CCCD ${cleanedCccd} đã tồn tại trên một hồ sơ khách thuê đang hiệu lực!` });
+        setTimeout(() => setPwdResetToast(null), 5000);
+        return;
+      }
+      if (!newTenant.room) {
+        setPwdResetToast({ type: 'ERROR', title: 'Chưa Chọn Phòng', message: 'Vui lòng chọn cơ sở có phòng trống và chọn phòng cần thuê!' });
+        setTimeout(() => setPwdResetToast(null), 5000);
+        return;
+      }
+      if (Number(newTenant.deposit) < 0) {
+        setPwdResetToast({ type: 'ERROR', title: 'Tiền Cọc Không Hợp Lệ', message: 'Số tiền đặt cọc không được là số âm!' });
+        setTimeout(() => setPwdResetToast(null), 4500);
+        return;
+      }
+      const selectedFacilityObj = facilities.find((f) => f.code === manualHouseCode);
+      const calculatedEnd = calculateContractEnd(newTenant.contractStart, newTenant.contractDuration);
 
-    await addTenant({
-      ...newTenant,
-      fullName: trimmedName,
-      cccd: cleanedCccd,
-      phone: cleanedPhone,
-      deposit: Math.max(0, Number(newTenant.deposit) || 0),
-      houseCode: manualHouseCode,
-      house: selectedFacilityObj?.name || (facilities[0]?.name || 'Cơ sở nhà trọ'),
-      contractEnd: calculatedEnd,
-      rooms: [newTenant.room],
-      room: newTenant.room
-    });
-    setShowModal(false);
-    setDeleteNotice({
-      type: 'SUCCESS',
-      message: `Đã thêm thành công hồ sơ khách thuê "${trimmedName}" vào phòng ${newTenant.room} (${selectedFacilityObj?.shortName || manualHouseCode})!`
-    });
-    setTimeout(() => setDeleteNotice(null), 5000);
-    setNewTenant({
-      fullName: '',
-      cccd: '',
-      phone: '',
-      email: '',
-      hometown: '',
-      room: '',
-      rooms: [],
-      contractDuration: 12,
-      contractStart: '25/09/2026',
-      contractEnd: '25/09/2027',
-      deposit: 3500000,
-      status: 'ACTIVE',
-      daysSinceLeave: 0
-    });
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
-
-  const handleSaveEdit = async (e) => {
-try {
-
-    e.preventDefault();
-    if (!editingTenant) return;
-
-    const trimmedName = String(editingTenant.fullName || '').trim();
-    const cleanedCccd = String(editingTenant.cccd || '').trim().replace(/\s+/g, '');
-    const cleanedPhone = String(editingTenant.phone || '').trim().replace(/[\s.-]/g, '');
-
-    if (!trimmedName) {
-      setPwdResetToast({ type: 'ERROR', title: 'Thiếu Họ Tên', message: 'Họ và tên khách thuê không được để trống!' });
-      setTimeout(() => setPwdResetToast(null), 4000);
-      return;
-    }
-    if (cleanedCccd && !/^\d{12}$/.test(cleanedCccd)) {
-      setPwdResetToast({ type: 'ERROR', title: 'Sai Định Dạng CCCD', message: 'Số CCCD gắn chip phải gồm đúng 12 chữ số!' });
-      setTimeout(() => setPwdResetToast(null), 4000);
-      return;
-    }
-    if (cleanedPhone && !/^(0|\+84)\d{9,10}$/.test(cleanedPhone)) {
-      setPwdResetToast({ type: 'ERROR', title: 'Sai Số Điện Thoại', message: 'Số điện thoại phải gồm 10–11 chữ số hợp lệ!' });
-      setTimeout(() => setPwdResetToast(null), 4000);
-      return;
-    }
-    if (Number(editingTenant.deposit) < 0) {
-      setPwdResetToast({ type: 'ERROR', title: 'Tiền Cọc Không Hợp Lệ', message: 'Số tiền đặt cọc không được là số âm!' });
-      setTimeout(() => setPwdResetToast(null), 4000);
-      return;
-    }
-
-    // QUY CHẾ HỆ THỐNG: Admin và Staff KHÔNG được sửa trạng thái hợp đồng và các phòng đang thuê!
-    // Các dữ liệu này phải tự động cập nhật theo giao dịch của khách hàng.
-    // Staff/Admin chỉ chỉnh sửa thông tin cá nhân và tiền cọc.
-    await updateTenant(editingTenant.id, {
-      fullName: editingTenant.fullName,
-      cccd: editingTenant.cccd,
-      phone: editingTenant.phone,
-      email: editingTenant.email,
-      hometown: editingTenant.hometown,
-      deposit: Math.max(0, Number(editingTenant.deposit) || 0)
-    });
-
-    if (selectedTenant && selectedTenant.id === editingTenant.id) {
-      setSelectedTenant({
-        ...selectedTenant,
+      await addTenant({
+        ...newTenant,
         fullName: trimmedName,
         cccd: cleanedCccd,
         phone: cleanedPhone,
+        deposit: Math.max(0, Number(newTenant.deposit) || 0),
+        houseCode: manualHouseCode,
+        house: selectedFacilityObj?.name || (facilities[0]?.name || 'Cơ sở nhà trọ'),
+        contractEnd: calculatedEnd,
+        rooms: [newTenant.room],
+        room: newTenant.room
+      });
+      setShowModal(false);
+      setDeleteNotice({
+        type: 'SUCCESS',
+        message: `Đã thêm thành công hồ sơ khách thuê "${trimmedName}" vào phòng ${newTenant.room} (${selectedFacilityObj?.shortName || manualHouseCode})!`
+      });
+      setTimeout(() => setDeleteNotice(null), 5000);
+      setNewTenant({
+        fullName: '',
+        cccd: '',
+        phone: '',
+        email: '',
+        hometown: '',
+        room: '',
+        rooms: [],
+        contractDuration: 12,
+        contractStart: '25/09/2026',
+        contractEnd: '25/09/2027',
+        deposit: 3500000,
+        status: 'ACTIVE',
+        daysSinceLeave: 0
+      });
+
+    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+  };
+
+  const handleSaveEdit = async (e) => {
+    try {
+
+      e.preventDefault();
+      if (!editingTenant) return;
+
+      const trimmedName = String(editingTenant.fullName || '').trim();
+      const cleanedCccd = String(editingTenant.cccd || '').trim().replace(/\s+/g, '');
+      const cleanedPhone = String(editingTenant.phone || '').trim().replace(/[\s.-]/g, '');
+
+      if (!trimmedName) {
+        setPwdResetToast({ type: 'ERROR', title: 'Thiếu Họ Tên', message: 'Họ và tên khách thuê không được để trống!' });
+        setTimeout(() => setPwdResetToast(null), 4000);
+        return;
+      }
+      if (cleanedCccd && !/^\d{12}$/.test(cleanedCccd)) {
+        setPwdResetToast({ type: 'ERROR', title: 'Sai Định Dạng CCCD', message: 'Số CCCD gắn chip phải gồm đúng 12 chữ số!' });
+        setTimeout(() => setPwdResetToast(null), 4000);
+        return;
+      }
+      if (cleanedPhone && !/^(0|\+84)\d{9,10}$/.test(cleanedPhone)) {
+        setPwdResetToast({ type: 'ERROR', title: 'Sai Số Điện Thoại', message: 'Số điện thoại phải gồm 10–11 chữ số hợp lệ!' });
+        setTimeout(() => setPwdResetToast(null), 4000);
+        return;
+      }
+      if (Number(editingTenant.deposit) < 0) {
+        setPwdResetToast({ type: 'ERROR', title: 'Tiền Cọc Không Hợp Lệ', message: 'Số tiền đặt cọc không được là số âm!' });
+        setTimeout(() => setPwdResetToast(null), 4000);
+        return;
+      }
+
+      // QUY CHẾ HỆ THỐNG: Admin và Staff KHÔNG được sửa trạng thái hợp đồng và các phòng đang thuê!
+      // Các dữ liệu này phải tự động cập nhật theo giao dịch của khách hàng.
+      // Staff/Admin chỉ chỉnh sửa thông tin cá nhân và tiền cọc.
+      await updateTenant(editingTenant.id, {
+        fullName: editingTenant.fullName,
+        cccd: editingTenant.cccd,
+        phone: editingTenant.phone,
         email: editingTenant.email,
         hometown: editingTenant.hometown,
         deposit: Math.max(0, Number(editingTenant.deposit) || 0)
       });
-    }
-    setEditingTenant(null);
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
+      if (selectedTenant && selectedTenant.id === editingTenant.id) {
+        setSelectedTenant({
+          ...selectedTenant,
+          fullName: trimmedName,
+          cccd: cleanedCccd,
+          phone: cleanedPhone,
+          email: editingTenant.email,
+          hometown: editingTenant.hometown,
+          deposit: Math.max(0, Number(editingTenant.deposit) || 0)
+        });
+      }
+      setEditingTenant(null);
+
+    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+  };
 
   const handleConfirmDelete = async () => {
-try {
+    try {
 
-    if (!confirmDeleteTenant) return;
-    const result = await deleteTenant(confirmDeleteTenant.id);
-    if (!result.success) {
-      setDeleteNotice({ type: 'ERROR', message: result.message });
-    } else {
-      setDeleteNotice({ type: 'SUCCESS', message: result.message });
-      setConfirmDeleteTenant(null);
-      if (selectedTenant?.id === confirmDeleteTenant.id) {
-        setSelectedTenant(null);
+      if (!confirmDeleteTenant) return;
+      const result = await deleteTenant(confirmDeleteTenant.id);
+      if (!result.success) {
+        setDeleteNotice({ type: 'ERROR', message: result.message });
+      } else {
+        setDeleteNotice({ type: 'SUCCESS', message: result.message });
+        setConfirmDeleteTenant(null);
+        if (selectedTenant?.id === confirmDeleteTenant.id) {
+          setSelectedTenant(null);
+        }
       }
-    }
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
+    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+  };
 
   if (user?.role === 'ADMIN') {
     return (
@@ -657,15 +654,14 @@ try {
       </div>
     );
   }
-return (
+  return (
     <div className="space-y-6">
       {pwdResetToast && (
         <div
-          className={`fixed top-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 text-white rounded-2xl shadow-2xl border text-xs font-bold animate-bounce ${
-            typeof pwdResetToast === 'object' && pwdResetToast.type === 'ERROR'
+          className={`fixed top-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 text-white rounded-2xl shadow-2xl border text-xs font-bold animate-bounce ${typeof pwdResetToast === 'object' && pwdResetToast.type === 'ERROR'
               ? 'bg-rose-900 border-rose-700'
               : 'bg-slate-900 border-slate-700'
-          }`}
+            }`}
         >
           {typeof pwdResetToast === 'object' && pwdResetToast.type === 'ERROR' ? (
             <AlertCircle className="w-4 h-4 text-rose-300 shrink-0" />
@@ -684,16 +680,15 @@ return (
           </div>
         </div>
       )}
-            {/* 2 Tabs Chuyển Đổi Phân Hệ: Hợp Đồng vs Khai Báo Tạm Trú VNeID */}
+      {/* 2 Tabs Chuyển Đổi Phân Hệ: Hợp Đồng vs Khai Báo Tạm Trú VNeID */}
       <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-100 rounded-2xl w-fit mb-2">
         <button
           type="button"
           onClick={() => setActiveTab('CONTRACTS')}
-          className={`btn-press px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'CONTRACTS'
+          className={`btn-press px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'CONTRACTS'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-          }`}
+            }`}
         >
           <Users className="w-4 h-4" />
           <span>📋 Hợp Đồng & Khách Ký Thuê ({tenants.length})</span>
@@ -702,11 +697,10 @@ return (
         <button
           type="button"
           onClick={() => setActiveTab('RESIDENTS')}
-          className={`btn-press px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-            activeTab === 'RESIDENTS'
+          className={`btn-press px-4 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'RESIDENTS'
               ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
               : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-          }`}
+            }`}
         >
           <ShieldCheck className="w-4 h-4" />
           <span>🛡️ 🏛️ Khai Báo Tạm Trú & Cư Dân (VNeID)</span>
@@ -715,9 +709,8 @@ return (
               {residentStats.unregistered} chưa nộp
             </span>
           ) : (
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-              activeTab === 'RESIDENTS' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'
-            }`}>
+            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${activeTab === 'RESIDENTS' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-700'
+              }`}>
               ✓ Đầy đủ
             </span>
           )}
@@ -738,329 +731,331 @@ return (
               </p>
             </div>
 
-        {isStaffOrAdmin && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                if (facilities.length === 0) {
-                  setPwdResetToast({
-                    type: 'ERROR',
-                    title: 'Chưa Khởi Tạo Cơ Sở',
-                    message: 'Vui lòng tạo Cơ sở / Tòa nhà và thêm phòng trống trước khi thêm khách thuê!'
-                  });
-                  setTimeout(() => setPwdResetToast(null), 4500);
-                  return;
-                }
-                if (!isEnterprise) {
-                  setShowUpgradeModal(true);
-                } else {
-                  setShowAiTenantModal(true);
-                }
-              }}
-              className={`flex items-center gap-2 px-4 py-2.5 text-white text-xs font-black rounded-2xl shadow-md transition-all btn-press cursor-pointer ${
-                isEnterprise
-                  ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-teal-600 hover:from-indigo-700 hover:to-teal-700 shadow-indigo-600/20'
-                  : 'bg-gradient-to-r from-slate-700 via-slate-800 to-slate-900 hover:from-slate-800 hover:to-black shadow-slate-900/30 border border-amber-400/50'
-              }`}
-            >
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              <span>⚡ Thêm Khách Bằng AI OCR (CCCD)</span>
-              {!isEnterprise && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 flex items-center gap-1 shadow-xs">
-                  <span>👑</span>
-                  <span>GÓI ENTERPRISE</span>
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => {
-                if (facilities.length === 0) {
-                  setPwdResetToast({
-                    type: 'ERROR',
-                    title: 'Chưa Khởi Tạo Cơ Sở',
-                    message: 'Vui lòng tạo Cơ sở / Tòa nhà và thêm phòng trống trước khi thêm khách thuê!'
-                  });
-                  setTimeout(() => setPwdResetToast(null), 4500);
-                  return;
-                }
-                setShowModal(true);
-              }}
-              className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thủ Công</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Delete Notice Alert */}
-      {deleteNotice && (
-        <div
-          className={`p-4 rounded-2xl flex items-center justify-between border ${
-            deleteNotice.type === 'SUCCESS'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-              : 'bg-rose-50 border-rose-200 text-rose-900'
-          }`}
-        >
-          <div className="flex items-center gap-2.5 text-xs font-bold">
-            {deleteNotice.type === 'SUCCESS' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            {isStaffOrAdmin && (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    if (facilities.length === 0) {
+                      setPwdResetToast({
+                        type: 'ERROR',
+                        title: 'Chưa Khởi Tạo Cơ Sở',
+                        message: 'Vui lòng tạo Cơ sở / Tòa nhà và thêm phòng trống trước khi thêm khách thuê!'
+                      });
+                      setTimeout(() => setPwdResetToast(null), 4500);
+                      return;
+                    }
+                    if (!isEnterprise) {
+                      setShowUpgradeModal(true);
+                    } else {
+                      setShowAiTenantModal(true);
+                    }
+                  }}
+                  className={`flex items-center gap-2 px-4 py-2.5 text-white text-xs font-black rounded-2xl shadow-md transition-all btn-press cursor-pointer ${isEnterprise
+                      ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-teal-600 hover:from-indigo-700 hover:to-teal-700 shadow-indigo-600/20'
+                      : 'bg-gradient-to-r from-slate-700 via-slate-800 to-slate-900 hover:from-slate-800 hover:to-black shadow-slate-900/30 border border-amber-400/50'
+                    }`}
+                >
+                  <Sparkles className="w-4 h-4 text-amber-300" />
+                  <span>⚡ Thêm Khách Bằng AI OCR (CCCD)</span>
+                  {!isEnterprise && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 flex items-center gap-1 shadow-xs">
+                      <span>👑</span>
+                      <span>GÓI ENTERPRISE</span>
+                    </span>
+                  )}
+                </button>
+                <button
+                  onClick={() => {
+                    if (facilities.length === 0) {
+                      setPwdResetToast({
+                        type: 'ERROR',
+                        title: 'Chưa Khởi Tạo Cơ Sở',
+                        message: 'Vui lòng tạo Cơ sở / Tòa nhà và thêm phòng trống trước khi thêm khách thuê!'
+                      });
+                      setTimeout(() => setPwdResetToast(null), 4500);
+                      return;
+                    }
+                    setShowModal(true);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Thủ Công</span>
+                </button>
+              </div>
             )}
-            <span>{deleteNotice.message}</span>
           </div>
-          <button
-            onClick={() => setDeleteNotice(null)}
-            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
 
-      {/* Search & Filter Bar */}
-      <div className="bento-card p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Tra cứu theo họ tên, CCCD, số điện thoại hoặc phòng..."
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20"
-          />
-        </div>
+          {/* Delete Notice Alert */}
+          {deleteNotice && (
+            <div
+              className={`p-4 rounded-2xl flex items-center justify-between border ${deleteNotice.type === 'SUCCESS'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+            >
+              <div className="flex items-center gap-2.5 text-xs font-bold">
+                {deleteNotice.type === 'SUCCESS' ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                )}
+                <span>{deleteNotice.message}</span>
+              </div>
+              <button
+                onClick={() => setDeleteNotice(null)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
 
-        {/* Status Filter Tabs */}
-        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold shrink-0">
-          <button
-            onClick={() => setStatusFilter('ALL')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'ALL'
-                ? 'bg-white text-slate-900 shadow-xs'
-                : 'text-slate-600 hover:text-purple-700'
-            }`}
-          >
-            Tất cả ({scopedTenants.length})
-          </button>
-          <button
-            onClick={() => setStatusFilter('ACTIVE')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'ACTIVE'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'text-slate-600 hover:text-emerald-700'
-            }`}
-          >
-            Đang thuê ({scopedTenants.filter((t) => getTenantActiveInfo(t).isActuallyActive).length})
-          </button>
-          <button
-            onClick={() => setStatusFilter('INACTIVE')}
-            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-              statusFilter === 'INACTIVE'
-                ? 'bg-slate-700 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Đã trả phòng ({scopedTenants.filter((t) => !getTenantActiveInfo(t).isActuallyActive).length})
-          </button>
-        </div>
-      </div>
+          {/* Search & Filter Bar */}
+          <div className="bento-card p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="relative flex-1 w-full">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Tra cứu theo họ tên, CCCD, số điện thoại hoặc phòng..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20"
+              />
+            </div>
 
-      {/* Table */}
-      <div className="bento-card overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-600">
-            <thead className="bg-slate-50/90 text-slate-600 uppercase tracking-wider font-bold border-b border-slate-200">
-              <tr>
-                <th className="py-3.5 px-4">Họ và Tên</th>
-                <th className="py-3.5 px-4">Số CCCD</th>
-                <th className="py-3.5 px-4">Số Điện Thoại</th>
-                <th className="py-3.5 px-4">Quê Quán</th>
-                <th className="py-3.5 px-4">Phòng Đang Thuê</th>
-                <th className="py-3.5 px-4">Hợp Đồng</th>
-                <th className="py-3.5 px-4 text-center">Trạng Thái</th>
-                <th className="py-3.5 px-4 text-right">Thao Tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredTenants.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="text-center py-10 text-slate-400">
-                    Không tìm thấy hồ sơ khách thuê nào phù hợp.
-                  </td>
-                </tr>
-              ) : (
-                filteredTenants.map((t) => {
-                  const tenantRoomsList = t.rooms && t.rooms.length > 0
-                    ? t.rooms
-                    : (t.room ? [t.room] : []);
-                  const roomCount = tenantRoomsList.length;
+            {/* Status Filter Tabs */}
+            <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-bold shrink-0">
+              <button
+                onClick={() => setStatusFilter('ALL')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${statusFilter === 'ALL'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-purple-700'
+                  }`}
+              >
+                Tất cả ({scopedTenants.length})
+              </button>
+              <button
+                onClick={() => setStatusFilter('ACTIVE')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${statusFilter === 'ACTIVE'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-emerald-700'
+                  }`}
+              >
+                Đang thuê ({scopedTenants.filter((t) => getTenantActiveInfo(t).isActuallyActive).length})
+              </button>
+              <button
+                onClick={() => setStatusFilter('INACTIVE')}
+                className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${statusFilter === 'INACTIVE'
+                    ? 'bg-slate-700 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                  }`}
+              >
+                Đã trả phòng ({scopedTenants.filter((t) => !getTenantActiveInfo(t).isActuallyActive).length})
+              </button>
+            </div>
+          </div>
 
-                  return (
-                    <tr
-                      key={t.id}
-                      className="hover:bg-purple-50/40 transition-all duration-150"
-                    >
-                      <td className="py-3 px-4 font-bold text-slate-900 flex items-center gap-2.5">
-                        <div className="w-7 h-7 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-xs shadow-2xs">
-                          {t.fullName.charAt(0)}
-                        </div>
-                        <div>
-                          <div className="font-extrabold">{t.fullName}</div>
-                          <div className="text-[11px] text-slate-500 font-normal">
-                            {t.email || `${t.phone}@rental.vn`}
-                          </div>
-                        </div>
+          {/* Table */}
+          <div className="bento-card overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600">
+                <thead className="bg-slate-50/90 text-slate-600 uppercase tracking-wider font-bold border-b border-slate-200">
+                  <tr>
+                    <th className="py-3.5 px-4">Họ và Tên</th>
+                    <th className="py-3.5 px-4">Số CCCD</th>
+                    <th className="py-3.5 px-4">Số Điện Thoại</th>
+                    <th className="py-3.5 px-4">Quê Quán</th>
+                    <th className="py-3.5 px-4">Phòng Đang Thuê</th>
+                    <th className="py-3.5 px-4">Hợp Đồng</th>
+                    <th className="py-3.5 px-4 text-center">Trạng Thái</th>
+                    <th className="py-3.5 px-4 text-right">Thao Tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredTenants.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="text-center py-10 text-slate-400">
+                        Không tìm thấy hồ sơ khách thuê nào phù hợp.
                       </td>
-                      <td className="py-3 px-4 font-mono text-slate-700 font-semibold">{t.cccd}</td>
-                      <td className="py-3 px-4 font-mono text-slate-600">{t.phone}</td>
-                      <td className="py-3 px-4 text-slate-600">{t.hometown || 'Chưa cập nhật'}</td>
+                    </tr>
+                  ) : (
+                    filteredTenants.map((t) => {
+                      const tenantRoomsList = t.rooms && t.rooms.length > 0
+                        ? t.rooms
+                        : (t.room ? [t.room] : []);
+                      const roomCount = tenantRoomsList.length;
 
-                      {/* Phòng đang thuê (hỗ trợ nhiều phòng) */}
-                      <td className="py-3 px-4">
-                        {isActuallyActive && roomCount > 0 ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {tenantRoomsList.map((rm) => (
-                              <span
-                                key={rm}
-                                className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200 shadow-2xs"
-                              >
-                                {rm}
+                      return (
+                        <tr
+                          key={t.id}
+                          className="hover:bg-purple-50/40 transition-all duration-150"
+                        >
+                          <td className="py-3 px-4 font-bold text-slate-900 flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center font-bold text-xs shadow-2xs">
+                              {t.fullName.charAt(0)}
+                            </div>
+                            <div>
+                              <div className="font-extrabold">{t.fullName}</div>
+                              <div className="text-[11px] text-slate-500 font-normal">
+                                {t.email || `${t.phone}@rental.vn`}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-slate-700 font-semibold">{t.cccd}</td>
+                          <td className="py-3 px-4 font-mono text-slate-600">{t.phone}</td>
+                          <td className="py-3 px-4 text-slate-600">{t.hometown || 'Chưa cập nhật'}</td>
+
+                          {/* Phòng đang thuê (hỗ trợ nhiều phòng) */}
+                          <td className="py-3 px-4">
+                            {isActuallyActive && roomCount > 0 ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {tenantRoomsList.map((rm) => (
+                                  <span
+                                    key={rm}
+                                    className="font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md border border-purple-200 shadow-2xs"
+                                  >
+                                    {rm}
+                                  </span>
+                                ))}
+                                {roomCount > 1 && (
+                                  <span className="text-[10px] text-slate-500 font-bold bg-slate-100 px-1.5 py-0.5 rounded-md">
+                                    ({roomCount} phòng)
+                                  </span>
+                                )}
+                              </div>
+                            ) : info.pastRoom ? (
+                              <span className="font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200 text-xs inline-flex items-center gap-1">
+                                <span>{info.pastRoom}</span>
+                                <span className="text-[10px] text-slate-400 font-normal">(Đã trả)</span>
                               </span>
-                            ))}
-                            {roomCount > 1 && (
-                              <span className="text-[10px] text-slate-500 font-bold bg-slate-100 px-1.5 py-0.5 rounded-md">
-                                ({roomCount} phòng)
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">
+                                Đã trả phòng
                               </span>
                             )}
-                          </div>
-                        ) : info.pastRoom ? (
-                          <span className="font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200 text-xs inline-flex items-center gap-1">
-                            <span>{info.pastRoom}</span>
-                            <span className="text-[10px] text-slate-400 font-normal">(Đã trả)</span>
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 italic text-[11px]">
-                            Đã trả phòng
-                          </span>
-                        )}
-                      </td>
+                          </td>
 
-                      {/* Hạn hợp đồng */}
-                      <td className="py-3 px-4 text-slate-600">
-                        {info.activeContract ? (
-                          <div>
-                            <div>
-                              <span className="text-[11px] text-slate-500">Từ:</span>{' '}
-                              <strong>{info.activeContract.startDate}</strong>
-                            </div>
-                            <div className="text-[11px] text-slate-400">
-                              Đến: {info.activeContract.endDate || 'Chưa xác định'}
-                            </div>
-                          </div>
-                        ) : t.contractStart && isActuallyActive ? (
-                          <div>
-                            <div>
-                              <span className="text-[11px] text-slate-500">Từ:</span>{' '}
-                              <strong>{t.contractStart || t.startDate}</strong>
-                            </div>
-                            <div className="text-[11px] text-slate-400">
-                              Đến: {t.contractEnd || 'Chưa xác định'}
-                            </div>
-                          </div>
-                        ) : !isActuallyActive && (t.contractStart || info.pastRoom) ? (
-                          <span className="text-slate-500 font-medium text-xs bg-slate-100 px-2 py-0.5 rounded-md">
-                            Đã thanh lý
-                          </span>
-                        ) : (
-                          <span className="text-slate-400 italic text-[11px]">
-                            Chưa có hợp đồng
-                          </span>
-                        )}
-                      </td>
+                          {/* Hạn hợp đồng */}
+                          <td className="py-3 px-4 text-slate-600">
+                            {info.activeContract ? (
+                              <div>
+                                <div>
+                                  <span className="text-[11px] text-slate-500">Từ:</span>{' '}
+                                  <strong>{info.activeContract.startDate}</strong>
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                  Đến: {info.activeContract.endDate || 'Chưa xác định'}
+                                </div>
+                              </div>
+                            ) : t.contractStart && isActuallyActive ? (
+                              <div>
+                                <div>
+                                  <span className="text-[11px] text-slate-500">Từ:</span>{' '}
+                                  <strong>{t.contractStart || t.startDate}</strong>
+                                </div>
+                                <div className="text-[11px] text-slate-400">
+                                  Đến: {t.contractEnd || 'Chưa xác định'}
+                                </div>
+                              </div>
+                            ) : !isActuallyActive && (t.contractStart || info.pastRoom) ? (
+                              <span className="text-slate-500 font-medium text-xs bg-slate-100 px-2 py-0.5 rounded-md">
+                                Đã thanh lý
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">
+                                Chưa có hợp đồng
+                              </span>
+                            )}
+                          </td>
 
-                      {/* Trạng thái */}
-                      <td className="py-3 px-4 text-center">
-                        {isActuallyActive ? (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs inline-flex items-center gap-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                            <span>Đang Thuê</span>
-                          </span>
-                        ) : (
-                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1">
-                            <span>Đã rời ({t.daysSinceLeave || 0} ngày)</span>
-                          </span>
-                        )}
-                      </td>
+                          {/* Trạng thái */}
+                          <td className="py-3 px-4 text-center">
+                            {isActuallyActive ? (
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs inline-flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                <span>Đang Thuê</span>
+                              </span>
+                            ) : (
+                              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1">
+                                <span>Đã rời ({t.daysSinceLeave || 0} ngày)</span>
+                              </span>
+                            )}
+                          </td>
 
-                      {/* Thao tác: Xem hồ sơ / Sửa / Xóa */}
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
-                          <button
-                            onClick={() => setSelectedTenant(t)}
-                            title="Xem chi tiết hồ sơ khách thuê"
-                            className="text-purple-600 hover:text-purple-700 font-bold px-2 py-1 hover:bg-purple-50 rounded-lg transition-colors btn-press-ghost cursor-pointer text-xs"
-                          >
-                            Xem
-                          </button>
-                          {isStaffOrAdmin && (
-                            <button
-                              onClick={() => handleOpenResetPassword(t)}
-                              title="Cấp lại mật khẩu tạm thời cho khách (gửi OTP)"
-                              className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
-                            >
-                              <Key className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-
-                          {isStaffOrAdmin && (
-                            <>
+                          {/* Thao tác: Xem hồ sơ / Sửa / Xóa */}
+                          <td className="py-3 px-4 text-right">
+                            <div className="flex items-center justify-end gap-2">
                               <button
-                                onClick={() =>
-                                  setEditingTenant({
-                                    ...t,
-                                    room: tenantRoomsList.join(', ')
-                                  })
-                                }
-                                title="Chỉnh sửa thông tin cá nhân khách thuê"
-                                className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                                onClick={() => setSelectedTenant(t)}
+                                title="Xem chi tiết hồ sơ khách thuê"
+                                className="text-purple-600 hover:text-purple-700 font-bold px-2 py-1 hover:bg-purple-50 rounded-lg transition-colors btn-press-ghost cursor-pointer text-xs"
                               >
-                                <Edit3 className="w-3.5 h-3.5" />
+                                Xem
                               </button>
+                              {isStaffOrAdmin && (
+                                <button
+                                  onClick={() => handleOpenResetPassword(t)}
+                                  title="Cấp lại mật khẩu tạm thời cho khách (gửi OTP)"
+                                  className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                                >
+                                  <Key className="w-3.5 h-3.5" />
+                                </button>
+                              )}
 
-                              {/* QUY ĐỊNH NÚT XÓA:
+                              {isStaffOrAdmin && (
+                                <>
+                                  <button
+                                    onClick={() =>
+                                      setEditingTenant({
+                                        ...t,
+                                        room: tenantRoomsList.join(', ')
+                                      })
+                                    }
+                                    title="Chỉnh sửa thông tin cá nhân khách thuê"
+                                    className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors cursor-pointer"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                  </button>
+
+                                  {/* QUY ĐỊNH NÚT XÓA:
                                   1. Nếu khách đang thuê (roomCount > 0): KHÔNG hiện nút xóa -> badge "Đang thuê".
                                   2. Nếu khách không thuê phòng (roomCount === 0) nhưng < 30 ngày: KHÔNG hiện nút xóa -> badge đếm ngược "🔒 Đợi X ngày hiện nút xóa".
                                   3. Chỉ khi roomCount === 0 VÀ ngày rời phòng >= 30 ngày (1 tháng): MỚI HIỆN NÚT XÓA ĐỎ NỔI BẬT!
                               */}
-                              {isActuallyActive ? (
-                                <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 font-bold whitespace-nowrap">
-                                  Đang thuê
-                                </span>
-                              ) : (
-                                <button
-                                  onClick={() => setConfirmDeleteTenant(t)}
-                                  title="Khách đã trả phòng. Bấm để xóa vĩnh viễn hồ sơ khách thuê."
-                                  className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 hover:text-rose-800 border border-rose-300 rounded-lg text-xs font-bold transition-all btn-press cursor-pointer flex items-center gap-1 shadow-2xs"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                                  <span>Xóa hồ sơ</span>
-                                </button>
+                                  {roomCount > 0 ? (
+                                    <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200 font-bold whitespace-nowrap">
+                                      Đang thuê
+                                    </span>
+                                  ) : (t.daysSinceLeave || 0) < 30 ? (
+                                    <span
+                                      className="text-[10px] text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 font-semibold whitespace-nowrap"
+                                      title={`Số ngày phòng về 0: ${t.daysSinceLeave || 0}/30 ngày. Đủ 1 tháng (30 ngày) mới hiện nút xóa.`}
+                                    >
+                                      🔒 Đợi {30 - (t.daysSinceLeave || 0)} ngày hiện nút xóa
+                                    </span>
+                                  ) : (
+                                    <button
+                                      onClick={() => setConfirmDeleteTenant(t)}
+                                      title="Khách đã trả phòng. Bấm để xóa vĩnh viễn hồ sơ khách thuê."
+                                      className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 hover:text-rose-800 border border-rose-300 rounded-lg text-xs font-bold transition-all btn-press cursor-pointer flex items-center gap-1 shadow-2xs"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                                      <span>Xóa hồ sơ</span>
+                                    </button>
+                                  ))}
+                                </>
                               )}
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
 
         </div>
       ) : (
@@ -1218,44 +1213,40 @@ return (
                 <button
                   type="button"
                   onClick={() => setResidentStatusFilter('ALL')}
-                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                    residentStatusFilter === 'ALL'
+                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${residentStatusFilter === 'ALL'
                       ? 'bg-white text-indigo-700 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                    }`}
                 >
                   Tất Cả ({combinedResidents.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setResidentStatusFilter('REGISTERED')}
-                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                    residentStatusFilter === 'REGISTERED'
+                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${residentStatusFilter === 'REGISTERED'
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-emerald-700'
-                  }`}
+                    }`}
                 >
                   🟢 Đã Cấp ({residentStats.registered})
                 </button>
                 <button
                   type="button"
                   onClick={() => setResidentStatusFilter('PENDING_REGISTRATION')}
-                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                    residentStatusFilter === 'PENDING_REGISTRATION'
+                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${residentStatusFilter === 'PENDING_REGISTRATION'
                       ? 'bg-amber-500 text-white shadow-xs'
                       : 'text-slate-600 hover:text-amber-700'
-                  }`}
+                    }`}
                 >
                   🟡 Chờ DVC ({residentStats.pending})
                 </button>
                 <button
                   type="button"
                   onClick={() => setResidentStatusFilter('NOT_REGISTERED')}
-                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                    residentStatusFilter === 'NOT_REGISTERED'
+                  className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${residentStatusFilter === 'NOT_REGISTERED'
                       ? 'bg-rose-600 text-white shadow-xs'
                       : 'text-slate-600 hover:text-rose-700'
-                  }`}
+                    }`}
                 >
                   🔴 Chưa Nộp ({residentStats.unregistered})
                 </button>
@@ -1300,11 +1291,10 @@ return (
                           {/* 1. Cư Dân */}
                           <td className="py-3.5 px-4">
                             <div className="flex items-center gap-3">
-                              <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shadow-xs ${
-                                isRep
+                              <div className={`w-9 h-9 rounded-xl flex items-center justify-center font-black text-xs shadow-xs ${isRep
                                   ? 'bg-purple-100 text-purple-700 ring-1 ring-purple-200'
                                   : 'bg-teal-100 text-teal-700 ring-1 ring-teal-200'
-                              }`}>
+                                }`}>
                                 {resident.fullName?.charAt(0) || 'U'}
                               </div>
                               <div>
@@ -1450,63 +1440,63 @@ return (
 
       {/* 1. Modal Thêm Khách Thuê Mới */}
       <ManualTenantModal
-          calculateContractEnd={calculateContractEnd}
-          facilities={facilities}
-          handleCreateTenant={handleCreateTenant}
-          handleManualRoomChange={handleManualRoomChange}
-          manualHouseCode={manualHouseCode}
-          manualVacantRooms={manualVacantRooms}
-          newTenant={newTenant}
-          rooms={rooms}
-          setManualHouseCode={setManualHouseCode}
-          setNewTenant={setNewTenant}
-          setShowModal={setShowModal}
-          showModal={showModal}
-          staffManageableHouses={staffManageableHouses}
-          user={user}
-        />
+        calculateContractEnd={calculateContractEnd}
+        facilities={facilities}
+        handleCreateTenant={handleCreateTenant}
+        handleManualRoomChange={handleManualRoomChange}
+        manualHouseCode={manualHouseCode}
+        manualVacantRooms={manualVacantRooms}
+        newTenant={newTenant}
+        rooms={rooms}
+        setManualHouseCode={setManualHouseCode}
+        setNewTenant={setNewTenant}
+        setShowModal={setShowModal}
+        showModal={showModal}
+        staffManageableHouses={staffManageableHouses}
+        user={user}
+      />
 
       {/* 2. Modal Chỉnh Sửa Thông Tin Khách Thuê */}
       <EditTenantModal
-          editingTenant={editingTenant}
-          handleSaveEdit={handleSaveEdit}
-          setEditingTenant={setEditingTenant}
-        />
+        editingTenant={editingTenant}
+        handleSaveEdit={handleSaveEdit}
+        setEditingTenant={setEditingTenant}
+      />
 
       {/* 3. Modal Xem Chi Tiết Hồ Sơ Khách Thuê */}
       <TenantDetailsModal
-          handleOpenResetPassword={handleOpenResetPassword}
-          isStaffOrAdmin={isStaffOrAdmin}
-          selectedTenant={selectedTenant}
-          setEditingTenant={setEditingTenant}
-          setSelectedTenant={setSelectedTenant}
-        />
+        handleOpenResetPassword={handleOpenResetPassword}
+        isStaffOrAdmin={isStaffOrAdmin}
+        selectedTenant={selectedTenant}
+        setEditingTenant={setEditingTenant}
+        setSelectedTenant={setSelectedTenant}
+      />
 
       {/* 4. Modal Xác Nhận Xác Nhận Lưu Trữ Hồ Sơ Khách (Chỉ khi >= 30 ngày) */}
       <ArchiveTenantModal
-          confirmDeleteTenant={confirmDeleteTenant}
-          handleConfirmDelete={handleConfirmDelete}
-          setConfirmDeleteTenant={setConfirmDeleteTenant}
-        />
+        confirmDeleteTenant={confirmDeleteTenant}
+        handleConfirmDelete={handleConfirmDelete}
+        setConfirmDeleteTenant={setConfirmDeleteTenant}
+      />
 
       {/* Modal Thêm Khách Thuê với AI OCR CCCD */}
       <CreateTenantModal
         isOpen={showAiTenantModal}
         onClose={() => setShowAiTenantModal(false)}
         onSaveTenant={async (newTenantData) => {
-try {
+          try {
 
-          await addTenant(newTenantData);
-          setDeleteNotice({
-            type: 'SUCCESS',
-            message: `Đã thêm thành công hồ sơ khách ${newTenantData.name || newTenantData.fullName} từ AI OCR CCCD!`
-          });
-          setTimeout(() => setDeleteNotice(null), 5000);
+            await addTenant(newTenantData);
+            setDeleteNotice({
+              type: 'SUCCESS',
+              message: `Đã thêm thành công hồ sơ khách ${newTenantData.name || newTenantData.fullName} từ AI OCR CCCD!`
+            });
+            setTimeout(() => setDeleteNotice(null), 5000);
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
+          } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+        }}
       />
-          {/* UC-S02 & UC-A01: Modal Cấp Lại Mật Khẩu Tạm Cho Khách Thuê */}
+      {/* UC-S02 & UC-A01: Modal Cấp Lại Mật Khẩu Tạm Cho Khách Thuê */}
       {resetPwdModal && (
         <ResetTenantPasswordModal
           customPasswordInput={customPasswordInput}
@@ -1537,81 +1527,33 @@ try {
       />
 
       {/* Modal Mua Gói Bản Quyền SaaS */}
-      <BuySaasPackageModal
+      <SaasPackageCheckout
         isOpen={showBuyPackageModal}
         onClose={() => setShowBuyPackageModal(false)}
         currentLandlord={currentLandlord}
-        initialPackageCode="ENTERPRISE"
-        onConfirmPurchase={async (planData) => {
-try {
-
-          setShowBuyPackageModal(false);
-          const targetLandlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
-          const newInv = {
-            id: `SAAS-${Date.now()}`,
-            code: `HD-SAAS-2026-${Date.now().toString().slice(-4)}`,
-            landlordId: targetLandlordId,
-            landlordUsername: user?.username || (targetLandlordId === 2 ? 'staff2' : 'staff'),
-            landlordName: currentLandlord?.fullName || user?.fullName || 'Quản lý cơ sở',
-            landlordPhone: currentLandlord?.phone || user?.phone || '0900.000.000',
-            packageName: planData.packageName,
-            packageCode: planData.packageCode,
-            billingCycle: planData.billingCycle,
-            period: `${planData.months} Tháng`,
-            amount: planData.amount,
-            total: planData.amount,
-            dueDate: new Date(Date.now() + 7 * 86400000).toLocaleDateString('vi-VN'),
-            status: 'UNPAID',
-            isSaas: true
-          };
-          const createdInv = createSaasInvoice ? await createSaasInvoice(newInv) : newInv;
-          setPayingSaasInvoice(createdInv || newInv);
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
-      />
-
-      {/* Modal Cổng Thanh Toán SePay VietQR / VNPay / MoMo Cho Gói SaaS */}
-      <PaymentModal
-        isOpen={!!payingSaasInvoice}
-        onClose={() => setPayingSaasInvoice(null)}
-        onSuccess={async (inv, payMethod) => {
-try {
-
-          const methodLabel = payMethod === 'VNPAY' ? 'Cổng VNPay' : (payMethod === 'MOMO' ? 'Ví MoMo' : 'VietQR / SePay');
-          if (paySaasInvoice) {
-            await paySaasInvoice(inv.id, methodLabel);
-          }
-          const targetLandlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
-          if (updateLandlordPackage) {
-            await updateLandlordPackage(targetLandlordId, inv.packageCode || 'ENTERPRISE');
-          }
-          setPayingSaasInvoice(null);
+        onPaid={(_, methodLabel) => {
           setPwdResetToast({
             type: 'SUCCESS',
             title: 'Nộp Cước Thành Công',
             message: `🎉 Nộp cước SaaS qua ${methodLabel} thành công! Đã kích hoạt toàn bộ tính năng AI OCR CCCD.`
           });
           setTimeout(() => setPwdResetToast(null), 4000);
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
-        invoice={payingSaasInvoice || undefined}
+        }}
       />
 
       <ResidenceStatusModal
-          addRoomMember={addRoomMember}
-          contracts={contracts}
-          residenceError={residenceError}
-          savingResidence={savingResidence}
-          setResidenceError={setResidenceError}
-          setSavingResidence={setSavingResidence}
-          setStatusChangeModal={setStatusChangeModal}
-          setStatusChangeSelected={setStatusChangeSelected}
-          statusChangeModal={statusChangeModal}
-          statusChangeSelected={statusChangeSelected}
-          updateTemporaryResidence={updateTemporaryResidence}
-        />
+        addRoomMember={addRoomMember}
+        contracts={contracts}
+        residenceError={residenceError}
+        savingResidence={savingResidence}
+        setResidenceError={setResidenceError}
+        setSavingResidence={setSavingResidence}
+        setStatusChangeModal={setStatusChangeModal}
+        setStatusChangeSelected={setStatusChangeSelected}
+        statusChangeModal={statusChangeModal}
+        statusChangeSelected={statusChangeSelected}
+        updateTemporaryResidence={updateTemporaryResidence}
+      />
     </div>
   );
 }
