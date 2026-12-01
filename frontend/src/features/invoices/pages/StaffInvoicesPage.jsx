@@ -12,13 +12,16 @@ import {
   Send,
   Sparkles,
   Crown,
-  Check
+  Check,
+  FileText,
+  CreditCard
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
 import Modal from '../../../components/shared/Modal';
 import BuySaasPackageModal from '../../../components/subscriptions/BuySaasPackageModal';
 import TrialExpiryBanner from '../../../components/subscriptions/TrialExpiryBanner';
+import PaymentModal from '../../../components/payments/PaymentModal';
 
 const isZeroSandbox = true;
 
@@ -131,27 +134,25 @@ export default function StaffInvoicesPage({ forcedTab }) {
     } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
   };
 
-  const handlePaySaasConfirm = (saasInv) => {
-    setSaasPaySimulated(true);
-    setTimeout(async () => {
-      try {
-
-        await paySaasInvoice(saasInv.id, 'Chuyển khoản VietQR', saasInv.packageCode || 'ENTERPRISE', saasInv.landlordId || 1);
-        if (updateLandlordPackage) {
-          await updateLandlordPackage(saasInv.landlordId || (user?.username === 'staff2' ? 2 : 1), saasInv.packageCode || 'ENTERPRISE');
-        }
-        if (updateLandlordPackage) {
-          updateLandlordPackage(lId, pkgCode);
-        }
-        setPayingInvoice(null);
-        setBatchSentToast({
-          success: true,
-          message: `Nộp cước SaaS ${inv.code} (${Number(inv.total || inv.amount).toLocaleString('vi-VN')} đ) cho Admin qua ${methodLabel} thành công! Bản quyền đã được kích hoạt.`
-        });
-        setTimeout(() => setBatchSentToast(null), 5000);
-
-      } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
-    }, 1200);
+  const handlePaymentSuccess = async (inv, method = 'SEPAY') => {
+    try {
+      const methodLabel = method === 'VNPAY' ? 'VNPay' : method === 'MOMO' ? 'MoMo' : 'Chuyển khoản VietQR';
+      const lId = inv.landlordId || (user?.username === 'staff2' ? 2 : 1);
+      const pkgCode = inv.packageCode || 'ENTERPRISE';
+      await paySaasInvoice(inv.id, methodLabel, pkgCode, lId);
+      if (updateLandlordPackage) {
+        await updateLandlordPackage(lId, pkgCode);
+      }
+      setPayingInvoice(null);
+      setBatchSentToast({
+        success: true,
+        message: `Nộp cước SaaS ${inv.code} (${Number(inv.total || inv.amount).toLocaleString('vi-VN')} đ) cho Admin qua ${methodLabel} thành công! Bản quyền đã được kích hoạt.`
+      });
+      setTimeout(() => setBatchSentToast(null), 5000);
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
+      return { success: false, error: error.message };
+    }
   };
 
   const handleBatchPublish = () => {
