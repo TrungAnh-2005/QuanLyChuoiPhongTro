@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
-import MeterDisputeModal from '../components/MeterDisputeModal';
+import { useTenantResidency } from '../../tenants/useTenantResidency';
 
 export default function UserMetersPage() {
   const { user, tenantRooms } = useAuth();
@@ -21,13 +21,11 @@ export default function UserMetersPage() {
     readings = meters,
     metersHistory = {},
     utilityPrices = { elecPrice: 3500, waterPrice: 25000 },
-    billingMonth = '2026-09',
-    submitMeterDispute
+    billingMonth = '2026-09'
   } = useData();
+  const { rentedRooms } = useTenantResidency();
 
   const [tenantSelectedMonth, setTenantSelectedMonth] = useState('ALL');
-  const [showDisputeModal, setShowDisputeModal] = useState(false);
-  const [selectedDisputeRoom, setSelectedDisputeRoom] = useState(null);
 
   const currentTenant = useMemo(() => {
     if (!user) return null;
@@ -91,6 +89,7 @@ export default function UserMetersPage() {
     const directRoom = user?.room || currentTenant?.room || (user?.rooms && user.rooms[0]) || (currentTenant?.rooms && currentTenant.rooms[0]);
     return directRoom || null;
   }, [myRentedRooms, tenantRooms, user, currentTenant, activeContract]);
+  const disputeRoom = rentedRooms.find(room => room.number === myRoomNumber);
 
   const myMemberInfo = useMemo(() => {
     if (!myRoomNumber) return null;
@@ -160,14 +159,6 @@ export default function UserMetersPage() {
       recorded: false,
       paid: false
     };
-    let startMonthNum = 1;
-    if (joinDateStr && joinDateStr.includes('/')) {
-      const parts = joinDateStr.split('/');
-      if (parts.length >= 3) {
-        startMonthNum = parseInt(parts[1], 10) || 1;
-        startYear = parseInt(parts[2], 10) || 2026;
-      }
-    }
 
     const currentYear = 2026;
     const currentMonthNum = parseInt((billingMonth || '2026-09').split('-')[1], 10) || 9;
@@ -538,24 +529,14 @@ export default function UserMetersPage() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedDisputeRoom({
-                      room: item.room,
-                      houseCode: item.houseCode,
-                      newElec: item.newElec,
-                      newWater: item.newWater,
-                      month: item.label
-                    });
-                    setShowDisputeModal(true);
-                  }}
-                  className="flex items-center gap-2 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold rounded-xl text-xs transition-all btn-press cursor-pointer"
-                  title="Gửi phản ánh chỉ số sai lệch đến Chủ trọ"
+                {disputeRoom && <Link
+                  to="/maintenance"
+                  state={{ meterDispute: { roomId: disputeRoom.id, recordedPeriod: item.monthKey } }}
+                  className="flex items-center gap-2 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-bold rounded-xl text-xs transition-all"
                 >
                   <AlertTriangle className="w-4 h-4 text-amber-600" />
-                  <span>Phản Ánh Chỉ Số Sai Lệch</span>
-                </button>
+                  <span>Khiếu nại chỉ số</span>
+                </Link>}
               </div>
 
               {/* 2 Meters Display */}
@@ -661,27 +642,6 @@ export default function UserMetersPage() {
         </div>
       )}
 
-      {/* Modal Phản Ánh Sai Lệch */}
-      <MeterDisputeModal
-        isOpen={showDisputeModal}
-        onClose={() => {
-          setShowDisputeModal(false);
-          setSelectedDisputeRoom(null);
-        }}
-        roomNumber={selectedDisputeRoom?.room || myRoomNumber}
-        houseCode={selectedDisputeRoom?.houseCode || 'CS-01'}
-        systemElec={selectedDisputeRoom?.newElec || 0}
-        systemWater={selectedDisputeRoom?.newWater || 0}
-        onSubmitDispute={async (data) => {
-try {
-
-          if (submitMeterDispute) {
-            await submitMeterDispute(data);
-          }
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
-      />
     </div>
   );
 }

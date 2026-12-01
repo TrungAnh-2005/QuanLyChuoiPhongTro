@@ -13,7 +13,8 @@ import {
   Crown
 } from 'lucide-react';
 import { useData } from '../../../shared/data/RentalDataContext';
-import Modal from '../../../shared/ui/Modal';
+import Modal from '../../../components/shared/Modal';
+import { PACKAGE_TIERS } from '../package.rules.js';
 
 export default function AdminSaasInvoicesPage() {
   const {
@@ -28,16 +29,14 @@ export default function AdminSaasInvoicesPage() {
   const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'PAID' | 'UNPAID'
   const [selectedSaasVat, setSelectedSaasVat] = useState(null);
   const [showAddSaasModal, setShowAddSaasModal] = useState(false);
+  const [creatingInvoice, setCreatingInvoice] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
   const [newSaasInvoice, setNewSaasInvoice] = useState({
-    landlordId: 1,
-    packageName: 'Gói Chuyên Nghiệp (PRO - Không Giới Hạn Cơ Sở)',
-    packageCode: 'PRO',
-    billingCycle: '12 Tháng (Năm 2026)',
-    period: '01/01/2026 - 31/12/2026',
-    amount: 4990000,
-    dueDate: '15/10/2026'
+    landlordId: '',
+    packageCode: '',
+    amount: '',
+    dueDate: ''
   });
 
   const showToast = (msg, type = 'SUCCESS') => {
@@ -45,7 +44,15 @@ export default function AdminSaasInvoicesPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const filteredInvoices = (saasInvoices || []).filter((inv) => {
+  const landlordsById = new Map(landlords.map(landlord => [String(landlord.id), landlord]));
+  const filteredInvoices = saasInvoices.map(inv => {
+    const landlord = landlordsById.get(String(inv.landlordId));
+    return {
+      ...inv,
+      landlordName: inv.landlordName || landlord?.fullName || `Chủ trọ #${inv.landlordId}`,
+      landlordPhone: inv.landlordPhone || landlord?.phone || ''
+    };
+  }).filter((inv) => {
     const matchSearch =
       (inv.code || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (inv.landlordName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -57,11 +64,11 @@ export default function AdminSaasInvoicesPage() {
 
   const totalCollected = saasInvoices
     .filter((s) => s.status === 'PAID')
-    .reduce((sum, s) => sum + s.amount, 0);
+    .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
 
   const totalPending = saasInvoices
     .filter((s) => s.status === 'UNPAID')
-    .reduce((sum, s) => sum + s.amount, 0);
+    .reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
 
   return (
     <div className="space-y-6">
@@ -84,7 +91,7 @@ export default function AdminSaasInvoicesPage() {
             Quản Lý Hóa Đơn Thu Phí Gói SaaS Của Chủ Trọ
           </h1>
           <p className="text-purple-100 text-sm mt-1 max-w-2xl">
-            Theo dõi toàn bộ các kỳ thu phí bản quyền phần mềm do các Chủ trọ thanh toán cho Website Admin, gạch nợ tự động và xuất hóa đơn điện tử VAT.
+            Theo dõi các kỳ thu phí phần mềm, xác nhận đã thu và gửi thông báo nhắc thanh toán cho chủ trọ.
           </p>
         </div>
 
@@ -154,10 +161,10 @@ export default function AdminSaasInvoicesPage() {
           </div>
           <div className="mt-4 flex items-baseline justify-between">
             <div className="text-2xl font-black text-slate-900">{saasInvoices.length}</div>
-            <span className="text-xs font-bold text-purple-600">Đã kích hoạt VAT</span>
+            <span className="text-xs font-bold text-purple-600">Tất cả kỳ cước</span>
           </div>
           <div className="mt-2 text-xs text-slate-500 font-medium">
-            Có mã tra cứu và chữ ký số điện tử
+            Tổng số hóa đơn cước đã lập
           </div>
         </div>
       </div>
@@ -242,7 +249,6 @@ export default function AdminSaasInvoicesPage() {
                     <div className="font-black text-slate-900 text-sm">
                       {inv.amount.toLocaleString('vi-VN')} đ
                     </div>
-                    <div className="text-[10px] text-slate-400">Đã gồm VAT 10%</div>
                   </td>
 
                   <td className="py-4 px-4">
@@ -293,13 +299,13 @@ try {
                           onClick={async () => {
 try {
 
-                            if (sendSaasReminder) await sendSaasReminder(inv);
-                            showToast(`🔔 Đã gửi thông báo nhắc nợ cước SaaS đến tài khoản Staff/Chủ trọ và SMS Brandname đến SĐT ${inv.landlordPhone}!`);
+                            await sendSaasReminder(inv);
+                            showToast(`Đã gửi thông báo nhắc thanh toán trong ứng dụng cho ${inv.landlordName}.`);
 
 } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
 }}
                           className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold transition inline-flex items-center gap-1 cursor-pointer"
-                          title="Gửi thông báo và tin nhắn nhắc nợ cước SaaS"
+                          title="Gửi thông báo nhắc thanh toán trong ứng dụng"
                         >
                           <Send className="w-3.5 h-3.5" />
                           <span>Nhắc Nợ</span>
@@ -311,7 +317,7 @@ try {
                         className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-lg transition inline-flex items-center gap-1 border border-slate-200 cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5 text-purple-600" />
-                        <span>Xuất Hóa Đơn VAT</span>
+                        <span>Xem Chi Tiết Cước</span>
                       </button>
                     )}
                   </td>
@@ -323,17 +329,17 @@ try {
         </div>
       </div>
 
-      {/* Modal Xuất Hóa Đơn Điện Tử VAT cho Chủ trọ */}
+      {/* Chi tiết hóa đơn cước */}
       <Modal isOpen={!!selectedSaasVat} onClose={() => setSelectedSaasVat(null)} maxWidth="max-w-lg">
         {selectedSaasVat && (
           <div className="p-6 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-700 flex items-center justify-center font-bold">
-                  VAT
+                  SaaS
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm">Hóa Đơn Điện Tử Gói Cước SaaS B2B</h3>
+                  <h3 className="font-bold text-slate-900 text-sm">Chi Tiết Hóa Đơn Cước SaaS</h3>
                   <div className="text-[11px] text-slate-500 font-mono">Số hóa đơn: {selectedSaasVat.code}</div>
                 </div>
               </div>
@@ -345,14 +351,14 @@ try {
               </button>
             </div>
 
-            <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs space-y-2">
+            {selectedSaasVat.providerName && <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs space-y-2">
               <div className="font-bold text-indigo-950 uppercase tracking-wider text-[11px]">
                 Đơn vị phát hành (Nền tảng Admin):
               </div>
               <div className="font-bold text-slate-900">{selectedSaasVat.providerName}</div>
               <div className="text-slate-600 font-mono">Mã số thuế: {selectedSaasVat.providerTaxCode}</div>
               <div className="text-slate-600">Tài khoản nhận tiền: <span className="font-bold text-indigo-700">{selectedSaasVat.providerBank}</span></div>
-            </div>
+            </div>}
 
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/80 text-xs space-y-2">
               <div className="font-bold text-indigo-950 uppercase tracking-wider text-[11px]">
@@ -384,15 +390,6 @@ try {
               <span>{selectedSaasVat.paidAt}</span>
             </div>
 
-            <button
-              onClick={() => {
-                showToast('Đã gửi bản Hóa Đơn Điện Tử VAT có chữ ký số điện tử của Nền Tảng qua Email và SMS cho Chủ Trọ!');
-              }}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-              <span>Gửi Hóa Đơn Điện Tử (Kèm Chữ Ký Số) Cho Chủ Trọ</span>
-            </button>
           </div>
         )}
       </Modal>
@@ -401,26 +398,35 @@ try {
       <Modal isOpen={showAddSaasModal} onClose={() => setShowAddSaasModal(false)} maxWidth="max-w-md">
         <form
           onSubmit={async (e) => {
-try {
-
             e.preventDefault();
-            const targetLandlord = landlords.find(l => l.id === Number(newSaasInvoice.landlordId)) || landlords[0];
-            await createSaasInvoice({
-              landlordId: targetLandlord.id,
-              landlordUsername: targetLandlord.username || (targetLandlord.id === 2 ? 'staff2' : 'staff'),
-              landlordName: targetLandlord.fullName,
-              landlordPhone: targetLandlord.phone,
-              packageName: newSaasInvoice.packageName,
-              packageCode: newSaasInvoice.packageCode,
-              billingCycle: newSaasInvoice.billingCycle,
-              amount: amountNum,
-              dueDate: newSaasInvoice.dueDate
-            });
-            setShowAddSaasModal(false);
-            showToast(`Đã phát hành hóa đơn thu phí SaaS cho Chủ trọ ${targetLandlord.fullName} thành công!`);
+            if (creatingInvoice) return;
+            const targetLandlord = landlordsById.get(newSaasInvoice.landlordId);
+            const plan = PACKAGE_TIERS[newSaasInvoice.packageCode];
+            const amount = Number(newSaasInvoice.amount);
+            if (!targetLandlord || !plan || !Number.isSafeInteger(amount) || amount <= 0 || !newSaasInvoice.dueDate) {
+              showToast('Chọn chủ trọ, gói cước, hạn thanh toán và nhập số tiền hợp lệ.', 'WARNING');
+              return;
+            }
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
+            setCreatingInvoice(true);
+            try {
+              await createSaasInvoice({
+                landlordId: targetLandlord.id,
+                packageName: plan.name,
+                packageCode: plan.code,
+                billingCycle: '12 tháng',
+                amount,
+                dueDate: newSaasInvoice.dueDate
+              });
+              setNewSaasInvoice({ landlordId: '', packageCode: '', amount: '', dueDate: '' });
+              setShowAddSaasModal(false);
+              showToast(`Đã phát hành hóa đơn SaaS cho ${targetLandlord.fullName}.`);
+            } catch (error) {
+              showToast(error.message, 'WARNING');
+            } finally {
+              setCreatingInvoice(false);
+            }
+          }}
           className="p-6 space-y-4"
         >
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -439,9 +445,11 @@ try {
               <label className="block font-bold text-slate-700 mb-1">Chọn Chủ Trọ Thụ Hưởng</label>
               <select
                 value={newSaasInvoice.landlordId}
-                onChange={(e) => setNewSaasInvoice({ ...newSaasInvoice, landlordId: Number(e.target.value) })}
+                onChange={(e) => setNewSaasInvoice({ ...newSaasInvoice, landlordId: e.target.value })}
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-purple-500"
+                required
               >
+                <option value="">Chọn chủ trọ</option>
                 {landlords.map(l => (
                   <option key={l.id} value={l.id}>{l.fullName} ({l.phone}) - {l.subscriptionPackage}</option>
                 ))}
@@ -449,14 +457,18 @@ try {
             </div>
 
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Tên Khoản Mục / Gói Dịch Vụ</label>
-              <input
-                type="text"
-                value={newSaasInvoice.packageName}
-                onChange={(e) => setNewSaasInvoice({ ...newSaasInvoice, packageName: e.target.value })}
+              <label className="block font-bold text-slate-700 mb-1">Gói Dịch Vụ (12 tháng)</label>
+              <select
+                value={newSaasInvoice.packageCode}
+                onChange={(e) => setNewSaasInvoice({ ...newSaasInvoice, packageCode: e.target.value })}
                 className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-purple-500"
                 required
-              />
+              >
+                <option value="">Chọn gói dịch vụ</option>
+                {Object.values(PACKAGE_TIERS).filter(plan => plan.monthlyPrice > 0).map(plan => (
+                  <option key={plan.code} value={plan.code}>{plan.name}</option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -465,7 +477,9 @@ try {
                 <input
                   type="number"
                   value={newSaasInvoice.amount}
-                  onChange={(e) => setNewSaasInvoice({ ...newSaasInvoice, amount: Number(e.target.value) })}
+                  min="1"
+                  step="1"
+                  onChange={(e) => setNewSaasInvoice({ ...newSaasInvoice, amount: e.target.value })}
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-purple-500"
                   required
                 />
@@ -473,10 +487,9 @@ try {
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Hạn Nộp Tiền</label>
                 <input
-                  type="text"
+                  type="date"
                   value={newSaasInvoice.dueDate}
                   onChange={(e) => setNewSaasInvoice({ ...newSaasInvoice, dueDate: e.target.value })}
-                  placeholder="DD/MM/YYYY"
                   className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl font-medium focus:outline-none focus:border-purple-500"
                   required
                 />
@@ -494,6 +507,7 @@ try {
             </button>
             <button
               type="submit"
+              disabled={creatingInvoice || landlords.length === 0}
               className="px-5 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl font-bold text-xs shadow-md"
             >
               Phát Hành Hóa Đơn

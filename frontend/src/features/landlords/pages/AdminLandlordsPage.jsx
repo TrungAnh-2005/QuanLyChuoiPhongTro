@@ -18,8 +18,8 @@ import {
   Filter
 } from 'lucide-react';
 import { useData } from '../../../shared/data/RentalDataContext';
-import Modal from '../../../shared/ui/Modal';
-import CreateLandlordAiModal from '../components/CreateLandlordAiModal';
+import Modal from '../../../components/shared/Modal';
+import CreateLandlordAiModal from '../../../components/landlords/CreateLandlordAiModal';
 import { checkKycTrialAbuse, registerKycTrial } from '../../subscriptions/package.rules';
 
 export default function AdminLandlordsPage() {
@@ -181,7 +181,7 @@ try {
       taxCode: ''
     });
 
-    showToast('Tạo tài khoản Chủ trọ và gửi email kích hoạt thành công (UC-A01)!');
+    showToast('Đã tạo tài khoản chủ trọ.');
 
 } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
 };

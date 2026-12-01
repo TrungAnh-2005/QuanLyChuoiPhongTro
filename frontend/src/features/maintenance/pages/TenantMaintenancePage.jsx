@@ -1,31 +1,34 @@
 import { useState, useMemo } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Wrench,
   Plus,
   Camera,
   UserCheck,
-  Phone,
-  Zap,
-  Droplets,
-  Armchair,
-  Trash2,
-  X
+  Phone
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
-import Modal from '../../../shared/ui/Modal';
-
-const CATEGORIES = [
-  { id: 'ELECTRICITY', label: 'Hệ thống Điện (Đèn, điều hòa, quạt, ổ cắm)', icon: Zap, color: 'text-amber-600 bg-amber-50 border-amber-200' },
-  { id: 'WATER', label: 'Hệ thống Nước (Vòi, rò rỉ, bồn cầu, nóng lạnh)', icon: Droplets, color: 'text-blue-600 bg-blue-50 border-blue-200' },
-  { id: 'FURNITURE', label: 'Thiết bị Nội thất (Khóa cửa, giường, tủ, cửa sổ)', icon: Armchair, color: 'text-purple-600 bg-purple-50 border-purple-200' },
-  { id: 'SANITATION', label: 'Vệ sinh & Môi trường (Rác thải, cống rãnh)', icon: Trash2, color: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
-  { id: 'OTHER', label: 'Sự cố khác', icon: Wrench, color: 'text-slate-600 bg-slate-50 border-slate-200' }
-];
+import MaintenancePhotoPreview from '../../../components/maintenance/MaintenancePhotoPreview';
+import MaintenanceRequestModal from '../../../components/maintenance/MaintenanceRequestModal';
+import MeterDisputeModal from '../../../components/meters/MeterDisputeModal';
+import WorkflowReviewPanel from '../../../components/contracts/WorkflowReviewPanel';
+import { useTenantResidency } from '../../tenants/useTenantResidency';
+import { MAINTENANCE_CATEGORIES as CATEGORIES, getMaintenanceCategory } from '../maintenance.categories.js';
 
 export default function UserMaintenancePage() {
   const { user, tenantRooms } = useAuth();
-  const { tickets, createTicket, tenants, rooms = [] } = useData();
+  const { tickets, createTicket, tenants, rooms = [], readings = [], submitMeterDispute } = useData();
+  const { currentTenant: linkedTenant, rentedRooms } = useTenantResidency();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const dispute = location.state?.meterDispute;
+  const disputeRoom = rentedRooms.find(room => String(room.id) === String(dispute?.roomId));
+  const getSystemReading = type => disputeRoom
+    ? readings.filter(reading => String(reading.roomId) === String(disputeRoom.id)
+      && reading.meterType === type && reading.readingDate?.slice(0, 7) === dispute.recordedPeriod)
+      .sort((a, b) => b.readingDate.localeCompare(a.readingDate) || b.id - a.id)[0]?.newReading
+    : undefined;
 
   const isTenantNew = user?.username === 'tenant_new' || user?.fullName?.includes('Nam');
   const userRoom = !isTenantNew
@@ -55,7 +58,7 @@ export default function UserMaintenancePage() {
 
   const [newTicket, setNewTicket] = useState({
     room: myRentedRooms[0] || userRoom || 'Khu vực chung',
-    category: 'ELECTRICITY',
+    category: '',
     issue: '',
     tenant: user?.fullName || 'Khách thuê',
     priority: 'MEDIUM',
@@ -66,13 +69,16 @@ export default function UserMaintenancePage() {
 try {
 
     e.preventDefault();
-    if (!newTicket.issue) return;
+    if (!newTicket.issue.trim() || !newTicket.category) return;
     const targetRoomName = newTicket.room || myRentedRooms[0] || 'Khu vực chung';
-    const targetRoomObj = (rooms || []).find((r) => r.number === targetRoomName);
+    const targetRoomObj = rentedRooms.find(r => r.number === targetRoomName)
+      || rooms.find(r => r.number === targetRoomName);
     const resolvedHouseCode = targetRoomObj?.houseCode || null;
 
     await createTicket({
       room: targetRoomName,
+      roomId: targetRoomObj?.id,
+      tenantId: linkedTenant?.id,
       houseCode: resolvedHouseCode,
       category: newTicket.category,
       issue: newTicket.issue,
@@ -84,7 +90,7 @@ try {
     setShowModal(false);
     setNewTicket({
       room: myRentedRooms[0] || userRoom || 'Khu vực chung',
-      category: 'ELECTRICITY',
+      category: '',
       issue: '',
       tenant: user?.fullName || 'Khách thuê',
       priority: 'MEDIUM',
@@ -108,10 +114,10 @@ try {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Yêu Cầu Báo Hỏng Thiết Bị ({activeRentedRooms.length > 0 ? activeRentedRooms.map((r) => `P.${String(r).replace('P.', '')}`).join(', ') : 'Chưa Thuê Phòng'})
+            Bảo trì &amp; Sự cố
           </h1>
           <p className="text-slate-500 text-sm mt-1 font-medium">
-            Gửi yêu cầu sửa chữa thiết bị, đính kèm hình ảnh hiện trường đến ban quản lý cơ sở.
+            Gửi báo hỏng và theo dõi phản hồi về chỉ số điện nước.
           </p>
         </div>
 
@@ -128,7 +134,7 @@ try {
           className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-sm font-bold rounded-xl shadow-md shadow-purple-600/25 transition-all btn-press cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>Báo Hỏng Thiết Bị Kèm Ảnh</span>
+          <span>Tạo Khiếu Nại / Báo Hỏng</span>
         </button>
       </div>
 
@@ -168,13 +174,13 @@ try {
           </div>
         ) : (
           displayedTickets.map((ticket, idx) => {
-            const cat = CATEGORIES.find((c) => c.id === ticket.category) || CATEGORIES[0];
+            const cat = getMaintenanceCategory(ticket.category);
             const CatIcon = cat.icon;
 
             return (
               <div
                 key={ticket.id}
-                className={`bg-white border border-slate-200/80 rounded-2xl p-5 card-interactive stagger-item stagger-${(idx % 4) + 1} flex flex-col justify-between shadow-xs`}
+                className={`bg-white border-2 ${cat.border} rounded-2xl p-5 card-interactive stagger-item stagger-${(idx % 4) + 1} flex flex-col justify-between shadow-xs`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
@@ -184,7 +190,7 @@ try {
                       </span>
                       <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${cat.color}`}>
                         <CatIcon className="w-3 h-3" />
-                        <span>{cat.id}</span>
+                        <span>{cat.shortLabel}</span>
                       </span>
                     </div>
 
@@ -284,137 +290,32 @@ try {
         )}
       </div>
 
+      <WorkflowReviewPanel type="disputes" readOnly tenantId={linkedTenant?.id} />
+      {disputeRoom && <MeterDisputeModal
+        isOpen
+        roomNumber={disputeRoom.number}
+        recordedPeriod={dispute.recordedPeriod}
+        systemElec={getSystemReading('ELECTRICITY')}
+        systemWater={getSystemReading('WATER')}
+        onClose={() => navigate('/maintenance', { replace: true, state: null })}
+        onSubmitDispute={data => submitMeterDispute({
+          ...data, roomId: disputeRoom.id, tenantId: linkedTenant.id, recordedPeriod: dispute.recordedPeriod
+        })}
+      />}
+
       {/* Modal Tạo Phiếu Báo Hỏng Kèm Ảnh */}
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} maxWidth="max-w-md">
-        <h2 className="text-base font-bold text-slate-900 mb-3 flex items-center gap-2">
-          <Wrench className="w-5 h-5 text-purple-600" />
-          <span>Gửi Báo Hỏng Thiết Bị (Kèm Ảnh)</span>
-        </h2>
-        <form onSubmit={handleCreateTicket} className="space-y-3.5 text-xs">
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">
-              Vị trí / Phòng gặp sự cố *
-            </label>
-            <select
-              value={newTicket.room}
-              onChange={(e) => setNewTicket({ ...newTicket, room: e.target.value })}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500 cursor-pointer"
-            >
-              {myRentedRooms.map((rm) => (
-                <option key={rm} value={rm}>
-                  Phòng {rm} (Phòng bạn đang thuê)
-                </option>
-              ))}
-              <option value="Khu vực chung">
-                Khu vực sinh hoạt chung (Nhà xe, Sân phơi, Cổng chính)
-              </option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Danh mục thiết bị gặp sự cố *</label>
-            <select
-              value={newTicket.category}
-              onChange={(e) => setNewTicket({ ...newTicket, category: e.target.value })}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Mô tả chi tiết hỏng hóc *</label>
-            <textarea
-              rows={3}
-              required
-              placeholder="Ví dụ: Vòi xịt bồn cầu bị rỉ nước liên tục, chảy tràn ra sàn..."
-              value={newTicket.issue}
-              onChange={(e) => setNewTicket({ ...newTicket, issue: e.target.value })}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 focus:outline-none focus:bg-white focus:border-purple-500"
-            />
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Mức độ ưu tiên</label>
-            <select
-              value={newTicket.priority}
-              onChange={(e) => setNewTicket({ ...newTicket, priority: e.target.value })}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-semibold"
-            >
-              <option value="LOW">Thấp (Đèn mờ, rèm lỏng...)</option>
-              <option value="MEDIUM">Bình thường (Cửa kẹt, quạt kêu...)</option>
-              <option value="HIGH">Khẩn cấp (Chập điện, vỡ ống nước, hỏng khóa chính...)</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Hình ảnh bằng chứng hiện trường</label>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={newTicket.imageUrl}
-                onChange={(e) => setNewTicket({ ...newTicket, imageUrl: e.target.value })}
-                placeholder="Dán link ảnh hoặc chọn ảnh mẫu..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-[11px]"
-              />
-            </div>
-            <div className="flex gap-2 mt-2">
-              {[
-                { label: 'Ảnh vòi nước', url: 'https://images.unsplash.com/photo-1585338107529-13afc5f02586?w=600&auto=format&fit=crop' },
-                { label: 'Ảnh điều hòa', url: 'https://images.unsplash.com/photo-1621905251918-48416bd8575a?w=600&auto=format&fit=crop' },
-                { label: 'Ảnh chập điện', url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=600&auto=format&fit=crop' }
-              ].map((sample) => (
-                <button
-                  key={sample.label}
-                  type="button"
-                  onClick={() => setNewTicket({ ...newTicket, imageUrl: sample.url })}
-                  className="px-2 py-1 bg-slate-100 hover:bg-purple-50 hover:text-purple-700 text-[10px] font-bold rounded-lg border border-slate-200 cursor-pointer"
-                >
-                  + {sample.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={() => setShowModal(false)}
-              className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
-            >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2.5 font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl shadow-md btn-press cursor-pointer"
-            >
-              Gửi Yêu Cầu Sửa Chữa
-            </button>
-          </div>
-        </form>
-      </Modal>
+      <MaintenanceRequestModal
+        isOpen={showModal}
+        onClose={() => setShowModal(false)}
+        onSubmit={handleCreateTicket}
+        newTicket={newTicket}
+        setNewTicket={setNewTicket}
+        categories={CATEGORIES}
+        rentedRooms={myRentedRooms}
+      />
 
       {/* Modal Xem Ảnh Phóng To */}
-      {selectedPhoto && (
-        <div
-          onClick={() => setSelectedPhoto(null)}
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 cursor-pointer"
-        >
-          <div className="relative max-w-xl max-h-[85vh] bg-slate-900 rounded-2xl overflow-hidden shadow-2xl p-2">
-            <button
-              onClick={() => setSelectedPhoto(null)}
-              className="absolute top-4 right-4 p-2 bg-black/50 text-white rounded-full hover:bg-black cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <img src={selectedPhoto} alt="Ảnh sự cố" className="w-full h-auto rounded-xl object-contain max-h-[80vh]" />
-          </div>
-        </div>
-      )}
+      <MaintenancePhotoPreview photo={selectedPhoto} onClose={() => setSelectedPhoto(null)} />
     </div>
   );
 }

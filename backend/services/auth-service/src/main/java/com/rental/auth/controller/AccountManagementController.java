@@ -51,5 +51,19 @@ public class AccountManagementController {
         User u = users.findByUsername(authentication.getName()).orElseThrow(); return ok(profiles.findByUserId(u.getId()).stream().toList());
     }
     @PatchMapping("/profiles/{id}") @PreAuthorize("hasRole('ADMIN')")
-    public Object verify(@PathVariable Long id,@RequestBody Map<String,String> body) { LandlordProfile p = profiles.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND)); p.setKycStatus(body.get("kycStatus")); return ok(profiles.save(p)); }
+    public Object verify(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        String status = body.get("kycStatus");
+        if (!"VERIFIED".equals(status) && !"REJECTED".equals(status)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Trạng thái duyệt KYC không hợp lệ");
+        }
+        String reason = Objects.toString(body.get("rejectionReason"), "").trim();
+        if ("REJECTED".equals(status) && (reason.isEmpty() || reason.length() > 255)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Lý do từ chối cần từ 1 đến 255 ký tự");
+        }
+        LandlordProfile profile = profiles.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        profile.setKycStatus(status);
+        profile.setRejectionReason("REJECTED".equals(status) ? reason : null);
+        return ok(profiles.save(profile));
+    }
 }

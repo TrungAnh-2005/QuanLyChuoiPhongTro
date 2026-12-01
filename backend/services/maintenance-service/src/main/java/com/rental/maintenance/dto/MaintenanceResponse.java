@@ -22,6 +22,7 @@ public class MaintenanceResponse {
     private Boolean blocksRental;
     private String title;
     private String description;
+    private String category;
     private String imageUrl;
     private MaintenancePriority priority;
     private MaintenanceStatus status;
