@@ -126,6 +126,23 @@ test('checkout requests reject duplicate pending submission for the same contrac
   assert.equal(calls.length, 0);
 });
 
+test('tenant request history can edit and delete pending requests', async () => {
+  const { actions, calls, refreshes } = setup();
+  await actions.updateTenantRoomRequest(501, { tenantId: 201, durationMonths: 6, note: 'Cập nhật ghi chú' });
+  assert.deepEqual(calls.at(-1), {
+    method: 'patch',
+    url: '/contracts/requests/501/tenant-edit',
+    body: { tenantId: 201, durationMonths: 6, note: 'Cập nhật ghi chú' },
+  });
+  await actions.deleteTenantRoomRequest(501, 201);
+  assert.deepEqual(calls.at(-1), {
+    method: 'delete',
+    url: '/contracts/requests/501/tenant-delete?tenantId=201',
+    body: undefined,
+  });
+  assert.equal(refreshes(), 2);
+});
+
 test('the linked test tenant can leave and register again without a profile email', async () => {
   const user = { id: 2, tenantId: 201, role: 'TENANT', fullName: 'Test tenant' };
   const state = {

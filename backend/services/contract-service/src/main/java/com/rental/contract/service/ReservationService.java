@@ -201,6 +201,25 @@ public class ReservationService {
     }
 
     @Transactional
+    public void deleteUnpaidReservation(Long id, Long tenantId) {
+        RoomRequest request = locked(id);
+        if (tenantId != null && !java.util.Objects.equals(request.getTenantId(), tenantId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền xóa yêu cầu này");
+        }
+        if ("APPROVED".equals(request.getStatus())) {
+            throw conflict("Không thể xóa yêu cầu đã được phê duyệt");
+        }
+        if (request.getPaidDepositAmount() != null && request.getPaidDepositAmount().signum() > 0) {
+            throw conflict("Yêu cầu đã ghi nhận tiền cọc, vui lòng liên hệ quản lý để xử lý");
+        }
+        if (isRent(request) && request.getHoldExpiresAt() != null
+                && ("HOLDING".equals(request.getStatus()) || "PENDING".equals(request.getStatus()))) {
+            release(request);
+        }
+        requests.deleteById(id);
+    }
+
+    @Transactional
     public void expireHolds() {
         for (Long id : requests.findExpiredReservationIds(Instant.now())) {
             RoomRequest request = locked(id);
