@@ -108,6 +108,7 @@ export default function StaffInvoicesPage({ forcedTab }) {
   const displayedSaasInvoices = useMemo(() => {
     if (!user) return [];
     return (saasInvoices || []).filter((inv) => {
+      if (user?.isTestMode) return true;
       if (inv.landlordUsername && user?.username) return inv.landlordUsername === user.username;
       if (inv.landlordId && currentLandlord?.id) return inv.landlordId === currentLandlord.id;
       if (inv.landlordPhone && user?.phone) return inv.landlordPhone.replace(/\D/g, '') === user.phone.replace(/\D/g, '');
@@ -119,34 +120,39 @@ export default function StaffInvoicesPage({ forcedTab }) {
 
   const handleConfirmPurchase = async (planData) => {
     try {
+      const targetLandlordId = currentLandlord?.id || user?.id || (user?.username === 'staff2' ? 2 : 1);
+      const dueDateObj = new Date();
+      dueDateObj.setDate(dueDateObj.getDate() + 7);
+      const dueDate = dueDateObj.toISOString().slice(0, 10);
+
+      await createSaasInvoice({
+        landlordId: targetLandlordId,
+        packageName: planData.packageName,
+        packageCode: planData.packageCode,
+        billingCycle: planData.billingCycle,
+        amount: planData.amount,
+        dueDate
+      });
 
       setShowBuyPackageModal(false);
-      const targetLandlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
-      if (updateLandlordPackage) {
-        await updateLandlordPackage(targetLandlordId, planData.packageCode);
-      }
       setBatchSentToast({
         success: true,
-        message: `Đã cập nhật yêu cầu mua gói ${planData.packageName}. Hóa đơn mới đã được phát hành!`
+        message: `Đã tạo hóa đơn mua gói ${planData.packageName}. Vui lòng thanh toán để Admin đối soát và kích hoạt gói!`
       });
-      setTimeout(() => setBatchSentToast(null), 4000);
-
-    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+      setTimeout(() => setBatchSentToast(null), 5000);
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
+      return { success: false, error: error.message };
+    }
   };
 
   const handlePaymentSuccess = async (inv, method = 'SEPAY') => {
     try {
       const methodLabel = method === 'VNPAY' ? 'VNPay' : method === 'MOMO' ? 'MoMo' : 'Chuyển khoản VietQR';
-      const lId = inv.landlordId || (user?.username === 'staff2' ? 2 : 1);
-      const pkgCode = inv.packageCode || 'ENTERPRISE';
-      await paySaasInvoice(inv.id, methodLabel, pkgCode, lId);
-      if (updateLandlordPackage) {
-        await updateLandlordPackage(lId, pkgCode);
-      }
       setPayingInvoice(null);
       setBatchSentToast({
         success: true,
-        message: `Nộp cước SaaS ${inv.code} (${Number(inv.total || inv.amount).toLocaleString('vi-VN')} đ) cho Admin qua ${methodLabel} thành công! Bản quyền đã được kích hoạt.`
+        message: `Đã ghi nhận thanh toán hóa đơn ${inv.code} qua ${methodLabel}. Quản trị viên sẽ đối soát và kích hoạt gói dịch vụ!`
       });
       setTimeout(() => setBatchSentToast(null), 5000);
     } catch (error) {

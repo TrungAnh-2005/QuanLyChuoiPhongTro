@@ -26,7 +26,7 @@ export default function HouseServiceConfigModal({ isOpen, onClose, houseCode, ho
     updateHouseServiceConfig,
     addHouseServiceConfig,
     deleteHouseServiceConfig,
-    houses
+    boardingHouses = []
   } = useData();
 
   const role = user?.role || 'STAFF';
@@ -34,7 +34,7 @@ export default function HouseServiceConfigModal({ isOpen, onClose, houseCode, ho
   const staffHouseCode = user?.houseCode || (user?.username === 'staff2' ? 'CS-02' : 'CS-01');
 
   // Xác định mã cơ sở mục tiêu được phép xem
-  const initialCode = isStaff ? (staffHouseCode || houseCode || 'CS-01') : (houseCode || 'CS-01');
+  const initialCode = houseCode || (isStaff ? staffHouseCode : 'CS-01') || 'CS-01';
   const [activeHouseCode, setActiveHouseCode] = useState(initialCode);
   const [editingValues, setEditingValues] = useState({});
   const [isSavingAll, setIsSavingAll] = useState(false);
@@ -48,10 +48,10 @@ export default function HouseServiceConfigModal({ isOpen, onClose, houseCode, ho
 
   // Luôn đồng bộ activeHouseCode khi mở modal hoặc chọn cơ sở khác
   useEffect(() => {
-    if (isStaff) {
-      setActiveHouseCode(staffHouseCode || houseCode || 'CS-01');
-    } else if (houseCode) {
+    if (houseCode) {
       setActiveHouseCode(houseCode);
+    } else if (isStaff) {
+      setActiveHouseCode(staffHouseCode || 'CS-01');
     }
     if (!isOpen) {
       setEditingValues({});
@@ -68,7 +68,7 @@ export default function HouseServiceConfigModal({ isOpen, onClose, houseCode, ho
 
   const dirtyConfigs = currentConfigs.filter(isConfigDirty);
 
-  const currentHouse = houses?.find((h) => h.code === activeHouseCode);
+  const currentHouse = boardingHouses.find((h) => (h.code || `CS-${h.id}`) === activeHouseCode);
   const displayHouseName = currentHouse?.name || houseName || (
     activeHouseCode === 'CS-01'
       ? 'Nhà Trọ Cầu Giấy - Cơ Sở 1'
@@ -157,7 +157,7 @@ export default function HouseServiceConfigModal({ isOpen, onClose, houseCode, ho
         e.preventDefault();
         if (!newServiceName || !newUnitPrice) return;
 
-        const bId = activeHouseCode === 'CS-01' ? 1 : activeHouseCode === 'CS-02' ? 2 : 3;
+        const bId = currentHouse?.id || (activeHouseCode === 'CS-01' ? 1 : activeHouseCode === 'CS-02' ? 2 : 3);
 
         await addHouseServiceConfig({
           boardingHouseId: bId,
@@ -214,7 +214,7 @@ return (
             </p>
           </div>
         </div>
-        <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer">
+        <button onClick={onClose} aria-label="Đóng" className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer">
           <X className="w-5 h-5" />
         </button>
       </div>
@@ -238,17 +238,23 @@ return (
           </span>
         </div>
       ) : (
-        <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl text-xs font-bold">
-          {[
-            { code: 'CS-01', name: 'Cơ Sở 1 - Cầu Giấy' },
-            { code: 'CS-02', name: 'Cơ Sở 2 - Bách Khoa' },
-            { code: 'CS-03', name: 'Cơ Sở 3 - Đống Đa' }
-          ].map((h) => (
+        <div className="flex flex-wrap items-center gap-2 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+          {(boardingHouses.length > 0
+            ? boardingHouses.map((h) => ({
+                code: h.code || `CS-${h.id}`,
+                name: h.name || h.code || `Cơ sở ${h.id}`
+              }))
+            : [
+                { code: 'CS-01', name: 'Cơ Sở 1 - Cầu Giấy' },
+                { code: 'CS-02', name: 'Cơ Sở 2 - Bách Khoa' },
+                { code: 'CS-03', name: 'Cơ Sở 3 - Đống Đa' }
+              ]
+          ).map((h) => (
             <button
               key={h.code}
               type="button"
               onClick={() => setActiveHouseCode(h.code)}
-              className={`flex-1 py-1.5 px-3 rounded-lg transition-all cursor-pointer ${activeHouseCode === h.code
+              className={`flex-1 min-w-[140px] py-1.5 px-3 rounded-lg transition-all cursor-pointer ${activeHouseCode === h.code
                   ? 'bg-white text-purple-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
                 }`}

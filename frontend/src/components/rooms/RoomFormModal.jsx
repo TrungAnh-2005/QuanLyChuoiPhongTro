@@ -30,9 +30,26 @@ export default function RoomFormModal({ editingRoom, editingRoomOccupied = false
   const houseCode = staffManageableHouses.some(house => house.code === roomFormData.houseCode)
     ? roomFormData.houseCode
     : staffManageableHouses[0]?.code || '';
+  const selectedHouse = staffManageableHouses.find(house => house.code === houseCode);
+  const totalFloors = Math.max(1, Number(selectedHouse?.totalFloors ?? selectedHouse?.floors ?? 1) || 1);
+  const baseFloorOptions = Array.from({ length: totalFloors }, (_, idx) => `Tầng ${idx + 1}`);
+  const floorOptions = editingRoom?.floor && !baseFloorOptions.includes(editingRoom.floor)
+    ? [...baseFloorOptions, editingRoom.floor]
+    : baseFloorOptions;
+  const selectedFloor = floorOptions.includes(roomFormData.floor) ? roomFormData.floor : floorOptions[0];
 
   const updateField = (field, value) => {
-    setRoomFormData(current => ({ ...current, [field]: value }));
+    setRoomFormData(current => {
+      if (field !== 'houseCode') return { ...current, [field]: value };
+      const nextHouse = staffManageableHouses.find(house => house.code === value);
+      const nextTotalFloors = Math.max(1, Number(nextHouse?.totalFloors ?? nextHouse?.floors ?? 1) || 1);
+      const nextOptions = Array.from({ length: nextTotalFloors }, (_, idx) => `Tầng ${idx + 1}`);
+      return {
+        ...current,
+        houseCode: value,
+        floor: nextOptions.includes(current.floor) ? current.floor : nextOptions[0],
+      };
+    });
   };
   const close = () => {
     if (!saveInFlight.current) onClose();
@@ -49,7 +66,7 @@ export default function RoomFormModal({ editingRoom, editingRoomOccupied = false
     saveInFlight.current = true;
     setSaving(true);
     try {
-      await onSave({ ...roomFormData, houseCode });
+      await onSave({ ...roomFormData, houseCode, floor: selectedFloor });
     } catch {
       // The shared mutation toast displays the error. Keep the draft available for retry.
       return;
@@ -112,12 +129,17 @@ export default function RoomFormModal({ editingRoom, editingRoomOccupied = false
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Tầng</label>
-                <input
-                  type="text"
-                  value={roomFormData.floor}
+                <select
+                  value={selectedFloor}
                   onChange={(e) => updateField('floor', e.target.value)}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
-                />
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 font-bold cursor-pointer"
+                >
+                  {floorOptions.map((floorLabel) => (
+                    <option key={floorLabel} value={floorLabel}>
+                      {floorLabel}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Diện tích (m²)</label>

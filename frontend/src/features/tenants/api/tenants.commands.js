@@ -6,7 +6,7 @@ addTenant: async input => {
       const created=existing || data(await api.post('/tenants',tenantPayload(input)));
       const selected=input.roomId || input.rooms?.[0] || input.room;
       if(selected && !view.contracts.some(c=>c.tenantId===created.id && c.status==='ACTIVE')) {
-        const target=room(selected);
+        const target=(view.rooms || []).find(r => (input.roomId != null && r.id === input.roomId) || ((r.number === selected || r.roomNumber === selected) && (!input.houseCode || r.houseCode === input.houseCode))) || room(selected);
         const start=isoDate(input.contractStart || input.startDate); const end=new Date(start);end.setMonth(end.getMonth()+Number(input.durationMonths || 12));
         await api.post('/contracts',{tenantId:created.id,roomId:target.id,startDate:start,endDate:input.contractEnd?isoDate(input.contractEnd):end.toISOString().slice(0,10),rentalPrice:target.price,depositAmount:Number(input.deposit ?? target.price),paymentCycle:1});
       }

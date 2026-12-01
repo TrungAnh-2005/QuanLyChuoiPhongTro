@@ -1,10 +1,7 @@
 import Modal from '../shared/Modal.jsx';
-import { Edit3 } from 'lucide-react';
-import { X } from 'lucide-react';
-import { Image as ImageIcon } from 'lucide-react';
-import { Upload } from 'lucide-react';
+import { Edit3, X, Image as ImageIcon, Upload, AlertCircle, MapPin } from 'lucide-react';
 import { HOUSE_IMAGE_PRESETS } from '../../features/properties/property.config.js';
-import { AlertCircle } from 'lucide-react';
+import { composeHouseAddress } from '../../features/properties/property.presentation.js';
 
 export default function EditPropertyModal({ editHouseForm, editingHouse, handleImageFileUpload, handleSaveEditHouse, isEditNameDuplicate, setEditHouseForm, setEditingHouse }) {
   return (<Modal isOpen={!!editingHouse} onClose={() => setEditingHouse(null)} maxWidth="max-w-xl">
@@ -114,15 +111,73 @@ export default function EditPropertyModal({ editHouseForm, editingHouse, handleI
                 )}
               </div>
 
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Địa chỉ chi tiết *</label>
-                <input
-                  type="text"
-                  required
-                  value={editHouseForm.address}
-                  onChange={(e) => setEditHouseForm({ ...editHouseForm, address: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
-                />
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Đường / Phố *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ví dụ: Đường Xuân Thủy"
+                      value={editHouseForm.street || ''}
+                      onChange={(e) => {
+                        const street = e.target.value;
+                        setEditHouseForm((prev) => ({
+                          ...prev,
+                          street,
+                          address: composeHouseAddress({ detail: prev.addressDetail, street, district: prev.district }),
+                        }));
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Quận / Huyện *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ví dụ: Quận Cầu Giấy"
+                      value={editHouseForm.district || ''}
+                      onChange={(e) => {
+                        const district = e.target.value;
+                        setEditHouseForm((prev) => ({
+                          ...prev,
+                          district,
+                          address: composeHouseAddress({ detail: prev.addressDetail, street: prev.street, district }),
+                        }));
+                      }}
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Địa chỉ chi tiết (Số nhà, ngõ, phường...)</label>
+                  <input
+                    type="text"
+                    placeholder="Ví dụ: Số 12, Ngõ 45, Phường Dịch Vọng"
+                    value={editHouseForm.addressDetail || ''}
+                    onChange={(e) => {
+                      const addressDetail = e.target.value;
+                      setEditHouseForm((prev) => ({
+                        ...prev,
+                        addressDetail,
+                        address: composeHouseAddress({ detail: addressDetail, street: prev.street, district: prev.district }),
+                      }));
+                    }}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                  />
+                </div>
+
+                {(editHouseForm.address || editHouseForm.street || editHouseForm.district || editHouseForm.addressDetail) && (
+                  <div className="flex items-start gap-2 rounded-xl bg-indigo-50/70 border border-indigo-200/70 px-3 py-2 text-xs text-indigo-900">
+                    <MapPin className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Địa chỉ hiển thị cho khách: </span>
+                      <span>{composeHouseAddress({ detail: editHouseForm.addressDetail, street: editHouseForm.street, district: editHouseForm.district }) || editHouseForm.address}</span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
