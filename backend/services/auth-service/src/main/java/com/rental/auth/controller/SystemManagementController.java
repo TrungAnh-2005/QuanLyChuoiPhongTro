@@ -24,10 +24,17 @@ public class SystemManagementController {
 
     @GetMapping("/integrations")
     @PreAuthorize("hasRole('ADMIN')")
-    public Object list() throws Exception {
+    public Object list() {
         Map<String, Object> result = new LinkedHashMap<>();
         for (SystemSetting s : settings.findAll()) {
-            result.put(s.getKey(), json.readValue(s.getValue(), Map.class));
+            String raw = s.getValue() == null ? "" : s.getValue().trim();
+            if (raw.startsWith("{")) {
+                try {
+                    result.put(s.getKey(), json.readValue(raw, Map.class));
+                } catch (Exception ignored) {
+                    // Ignore malformed or non-JSON legacy settings rows
+                }
+            }
         }
         return Map.of("success", true, "data", result);
     }

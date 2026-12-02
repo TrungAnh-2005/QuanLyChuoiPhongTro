@@ -92,8 +92,28 @@ const SAMPLE_CCCDS = [
 ];
 
 export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
-  const { rooms = [] } = useData();
+  const { rooms = [], tenants = [], boardingHouses = [] } = useData();
   const [selectedHouseCode, setSelectedHouseCode] = useState('CS-01');
+
+  const dynamicFacilities = useMemo(() => {
+    const houses = (boardingHouses || []).filter((h) => !h.status || h.status === 'ACTIVE');
+    const source = houses.length > 0 ? houses : DEFAULT_FACILITIES;
+    return source.map((h) => ({
+      id: h.id,
+      code: h.code || `CS-${h.id}`,
+      name: h.name || h.code || `Cơ sở ${h.id}`,
+      status: h.status || 'ACTIVE'
+    }));
+  }, [boardingHouses]);
+
+  useEffect(() => {
+    if (
+      dynamicFacilities.length > 0 &&
+      !dynamicFacilities.some((f) => f.code === selectedHouseCode)
+    ) {
+      setSelectedHouseCode(dynamicFacilities[0].code);
+    }
+  }, [dynamicFacilities, selectedHouseCode]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -137,7 +157,7 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
   const [formData, setFormData] = useState({
     fullName: '',
     identityCard: '',
-    birthDate: '',
+    birthDate: '2000-01-01',
     gender: 'NAM',
     hometown: '',
     address: '',
@@ -462,6 +482,7 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
       email: formData.email || '',
       houseCode: selectedHouseCode,
       house: selectedFacilityObj?.name || selectedHouseCode,
+      roomId: selectedRoomObj?.id,
       room: formData.room,
       rooms: [formData.room],
       status: 'ACTIVE',

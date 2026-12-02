@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   CreditCard,
+  QrCode,
   Zap,
   Mail,
   MessageSquare,
@@ -40,6 +41,7 @@ export default function AdminIntegrationsPage() {
       const missingCred =
         (activeTab === 'vnpay' && (!String(cur.tmnCode || '').trim() || !String(cur.hashSecret || '').trim())) ||
         (activeTab === 'momo' && (!String(cur.partnerCode || '').trim() || !String(cur.accessKey || '').trim() || !String(cur.secretKey || '').trim())) ||
+        (activeTab === 'sepay' && (!String(cur.apiKey || '').trim() || !String(cur.bank || '').trim() || !String(cur.accountNumber || '').trim())) ||
         (activeTab === 'aiOcr' && !String(cur.apiKey || '').trim()) ||
         (activeTab === 'smtp' && (!String(cur.host || '').trim() || !String(cur.fromEmail || '').trim())) ||
         (activeTab === 'smsOtp' && (!String(cur.brandname || '').trim() || !String(cur.provider || '').trim()));
@@ -81,7 +83,7 @@ export default function AdminIntegrationsPage() {
           Cấu Hình Cổng Thanh Toán & Dịch Vụ Dùng Chung
         </h1>
         <p className="text-purple-100 text-sm mt-1 max-w-3xl">
-          Quản trị các kết nối API dùng chung cho toàn bộ chuỗi: Cổng thanh toán VNPay/MoMo, AI Vision Scanner nhận diện công tơ, Mail Server SMTP và SMS OTP Brandname.
+          Quản trị các kết nối API dùng chung cho toàn bộ chuỗi: Cổng thanh toán VNPay / MoMo / SePay (VietQR), AI Vision Scanner nhận diện công tơ, Mail Server SMTP và SMS OTP Brandname.
         </p>
       </div>
 
@@ -118,6 +120,20 @@ export default function AdminIntegrationsPage() {
             <div className="flex items-center gap-2.5">
               <span className="font-mono text-sm">💳</span>
               <span>Ví Điện Tử MoMo</span>
+            </div>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('sepay')}
+            className={`w-full flex items-center justify-between p-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+              activeTab === 'sepay'
+                ? 'bg-purple-600 text-white shadow-md shadow-purple-600/20 translate-x-1'
+                : 'text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <QrCode className="w-4 h-4" />
+              <span>SePay (VietQR &amp; Ví)</span>
             </div>
           </button>
 
@@ -281,6 +297,100 @@ export default function AdminIntegrationsPage() {
                     }
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
                   />
+                </div>
+              </div>
+            )}
+
+            {/* SePay */}
+            {activeTab === 'sepay' && (
+              <div className="space-y-4">
+                <div className="border-b border-slate-100 pb-3">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <QrCode className="w-5 h-5 text-teal-600" />
+                    <span>Cổng Chuyển Khoản Tự Động SePay (VietQR &amp; Ví Khách Thuê)</span>
+                  </h3>
+                  <p className="text-slate-500 mt-1">
+                    Cấu hình API Token SePay và tài khoản ngân hàng nhận tiền để sinh mã VietQR và tự động gạch nợ hóa đơn / nạp ví.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    API Token SePay *
+                  </label>
+                  <input
+                    type="password"
+                    placeholder="Nhập API Token từ my.sepay.vn"
+                    value={configs.sepay?.apiKey ?? ''}
+                    onChange={(e) =>
+                      handleFieldChange('sepay', 'apiKey', e.target.value)
+                    }
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Ngân hàng nhận *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ví dụ: MBBank"
+                      value={configs.sepay?.bank ?? ''}
+                      onChange={(e) =>
+                        handleFieldChange('sepay', 'bank', e.target.value)
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Số tài khoản nhận *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ví dụ: 35825112005"
+                      value={configs.sepay?.accountNumber ?? ''}
+                      onChange={(e) =>
+                        handleFieldChange('sepay', 'accountNumber', e.target.value)
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      Chủ tài khoản
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ví dụ: DAM TRUNG ANH"
+                      value={configs.sepay?.accountName ?? ''}
+                      onChange={(e) =>
+                        handleFieldChange('sepay', 'accountName', e.target.value)
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">
+                      UUID Tài Khoản Ngân Hàng (SePay API v2 - Ví khách thuê)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ví dụ: 0817157c-..."
+                      value={configs.sepay?.bankAccountId ?? ''}
+                      onChange={(e) =>
+                        handleFieldChange('sepay', 'bankAccountId', e.target.value)
+                      }
+                      className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
+                    />
+                  </div>
                 </div>
               </div>
             )}

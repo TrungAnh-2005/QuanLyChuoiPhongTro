@@ -33,6 +33,10 @@ public class Meter {
     @Column(name = "meter_type", nullable = false, length = 20)
     private MeterType meterType;
 
+    @Builder.Default
+    @Column(name = "serial_number", nullable = false, length = 50)
+    private String serialNumber = "AUTO";
+
     @CreatedDate
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;

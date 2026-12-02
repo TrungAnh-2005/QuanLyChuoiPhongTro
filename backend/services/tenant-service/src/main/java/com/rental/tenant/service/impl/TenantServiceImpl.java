@@ -38,7 +38,7 @@ public class TenantServiceImpl implements TenantService {
         Tenant tenant = Tenant.builder()
                 .fullName(request.getFullName().trim())
                 .identityCard(request.getIdentityCard().trim())
-                .birthDate(request.getBirthDate())
+                .birthDate(request.getBirthDate() != null ? request.getBirthDate() : java.time.LocalDate.of(2000, 1, 1))
                 .gender(request.getGender() != null ? request.getGender() : Gender.OTHER)
                 .phone(request.getPhone().trim())
                 .email(request.getEmail() != null ? request.getEmail().trim().toLowerCase() : null)

@@ -495,6 +495,7 @@ export default function TenantsPage() {
         return;
       }
       const selectedFacilityObj = facilities.find((f) => f.code === manualHouseCode);
+      const selectedRoomObj = manualVacantRooms.find((r) => r.number === newTenant.room);
       const calculatedEnd = calculateContractEnd(newTenant.contractStart, newTenant.contractDuration);
 
       await addTenant({
@@ -506,6 +507,7 @@ export default function TenantsPage() {
         houseCode: manualHouseCode,
         house: selectedFacilityObj?.name || (facilities[0]?.name || 'Cơ sở nhà trọ'),
         contractEnd: calculatedEnd,
+        roomId: selectedRoomObj?.id,
         rooms: [newTenant.room],
         room: newTenant.room
       });

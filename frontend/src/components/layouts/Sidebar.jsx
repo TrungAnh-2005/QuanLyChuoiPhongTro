@@ -36,8 +36,8 @@ const staffNavItems = [
   { name: 'Sơ Đồ Phòng Trọ', path: '/rooms', icon: Home },
   { name: 'Hồ Sơ Khách & Hợp Đồng', path: '/tenants', icon: Users },
   { name: 'Chỉ Số Điện & Nước', path: '/meters', icon: Zap },
-  { name: 'Hóa Đơn Thu Tiền Khách', path: '/invoices/tenant', icon: Receipt },
-  { name: 'Hóa Đơn Nộp Tiền Admin', path: '/invoices/saas', icon: ShieldCheck },
+  { name: 'Hóa Đơn Thu Tiền', path: '/invoices/tenant', icon: Receipt },
+  { name: 'Hóa Đơn Nộp Tiền', path: '/invoices/saas', icon: ShieldCheck },
   { name: 'Bảo Trì & Sự Cố', path: '/maintenance', icon: Wrench },
   { name: 'Báo Cáo Doanh Thu Cơ Sở', path: '/reports', icon: BarChart3 },
 ];

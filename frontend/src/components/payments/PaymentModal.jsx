@@ -136,7 +136,7 @@ export default function PaymentModal({
 
   // Tự động lắng nghe SePay ngầm: Khi chuyển khoản xong -> Tự gạch nợ thành công tức thì!
   React.useEffect(() => {
-    if (!isOpen || isDone || (method !== 'SEPAY' && method !== 'VIETQR')) return;
+    if (!isOpen || isDone || isSaas || (method !== 'SEPAY' && method !== 'VIETQR')) return;
 
     let isMounted = true;
     const checkPayment = async () => {
@@ -171,7 +171,7 @@ export default function PaymentModal({
       isMounted = false;
       clearInterval(pollTimer);
     };
-  }, [isOpen, isDone, method, invoiceCode, invoiceTotal, bankInfo.accountNumber, invoice, onSuccess]);
+  }, [isOpen, isDone, isSaas, method, invoiceCode, invoiceTotal, bankInfo.accountNumber, invoice, onSuccess]);
 
   // 1. Mở cổng VNPay Sandbox bên ngoài trực tiếp
   const handleOpenVNPaySandbox = async () => {

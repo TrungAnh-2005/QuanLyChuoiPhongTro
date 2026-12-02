@@ -1,7 +1,7 @@
 import CreatePropertyModal from '../../../components/properties/CreatePropertyModal.jsx';
 import EditPropertyModal from '../../../components/properties/EditPropertyModal.jsx';
 
-import { getHouseFullAddress } from '../property.presentation.js';
+import { getHouseFullAddress, composeHouseAddress, parseHouseAddress } from '../property.presentation.js';
 import { roomBelongsToProperty } from '../property.catalog.js';
 import { isSameHouse, normalizeRoomNumber } from '../../rooms/room.rules.js';
 import { useState, useEffect, useMemo } from 'react';
@@ -227,6 +227,9 @@ export default function BoardingHousesPage() {
   const [newHouse, setNewHouse] = useState({
     code: '',
     name: '',
+    street: '',
+    district: '',
+    addressDetail: '',
     address: '',
     manager: '',
     managerPhone: '',
@@ -346,6 +349,9 @@ export default function BoardingHousesPage() {
   const [editingHouse, setEditingHouse] = useState(null);
   const [editHouseForm, setEditHouseForm] = useState({
     name: '',
+    street: '',
+    district: '',
+    addressDetail: '',
     address: '',
     manager: '',
     managerPhone: '',
@@ -368,7 +374,11 @@ export default function BoardingHousesPage() {
     e.preventDefault();
     if (!editingHouse) return;
     const cleanName = (editHouseForm.name || '').trim();
-    const cleanAddress = (editHouseForm.address || '').trim();
+    const cleanAddress = composeHouseAddress({
+      detail: editHouseForm.addressDetail,
+      street: editHouseForm.street,
+      district: editHouseForm.district,
+    }) || (editHouseForm.address || '').trim();
     if (!cleanName || !cleanAddress) return;
 
     if (isEditNameDuplicate) {
@@ -418,9 +428,13 @@ export default function BoardingHousesPage() {
       alert(`⚠️ Bạn không có quyền chỉnh sửa cơ sở này!\nCơ sở này do "${house.manager || 'Quản lý khác'}" phụ trách.`);
       return;
     }
+    const parsedAddress = parseHouseAddress(house.address);
     setEditingHouse(house);
     setEditHouseForm({
       name: house.name,
+      street: parsedAddress.street,
+      district: parsedAddress.district,
+      addressDetail: parsedAddress.detail,
       address: house.address,
       manager: house.manager,
       managerPhone: house.managerPhone,
@@ -519,7 +533,11 @@ try {
     }
 
     const cleanName = (newHouse.name || '').trim();
-    const cleanAddress = (newHouse.address || '').trim();
+    const cleanAddress = composeHouseAddress({
+      detail: newHouse.addressDetail,
+      street: newHouse.street,
+      district: newHouse.district,
+    }) || (newHouse.address || '').trim();
     if (!cleanName || !cleanAddress) return;
 
     if (isNewNameDuplicate) {
@@ -571,8 +589,8 @@ try {
 
     const payload = {
       code: newCode,
-      name: newHouse.name,
-      address: newHouse.address,
+      name: cleanName,
+      address: cleanAddress,
       managerName: assignedManager,
       managerPhone: assignedPhone,
       totalFloors: Number(newHouse.floors),
@@ -624,6 +642,9 @@ try {
     setNewHouse({
       code: '',
       name: '',
+      street: '',
+      district: '',
+      addressDetail: '',
       address: '',
       manager: '',
       managerPhone: '',
