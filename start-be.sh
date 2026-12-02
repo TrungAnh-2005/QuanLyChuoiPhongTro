@@ -116,7 +116,9 @@ if [[ "$SKIP_BUILD" == false ]]; then
         fi
     fi
     if [[ "$BUILD_OK" == false ]]; then
-        echo -e "\033[33m[WARN] Khong the build moi (chua cai mvn JDK 21 hoac Docker chua chay). Su dung cac file JAR da co san trong target/...\033[0m"
+        echo -e "\033[31m[ERROR] Build backend that bai! Xem thong bao loi bien dich [ERROR] cua Maven o phia tren.\033[0m" >&2
+        echo -e "\033[33m[INFO] Neu muon bo qua buoc build va chay file JAR cu, hay dung: npm run be:fast\033[0m" >&2
+        exit 1
     fi
 fi
 

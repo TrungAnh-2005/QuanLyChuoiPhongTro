@@ -45,7 +45,7 @@ const staffNavItems = [
 const tenantNavItems = [
   { name: 'Cổng Khách Thuê & Hợp Đồng', path: '/', icon: LayoutDashboard },
   { name: 'Tìm phòng trọ', path: '/rooms', icon: Building2 },
-  { name: 'Chỉ Số Điện Nước (Đối Soát)', path: '/meters', icon: Zap },
+  { name: 'Chỉ Số Điện Nước', path: '/meters', icon: Zap },
   { name: 'Hóa Đơn & Tiền Phòng', path: '/invoices', icon: Receipt },
   { name: 'Bảo Trì & Sự Cố', path: '/maintenance', icon: Wrench },
 ];
