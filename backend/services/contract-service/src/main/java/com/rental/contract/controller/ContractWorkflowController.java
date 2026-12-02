@@ -51,8 +51,7 @@ public class ContractWorkflowController {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Object approve(
             @PathVariable Long id,
-            @RequestHeader("X-User-Roles") String roles
-    ) {
+            @RequestHeader("X-User-Roles") String roles) {
         manager(roles);
 
         RoomRequest request = roomRequestRepository.findById(id)
@@ -103,7 +102,8 @@ public class ContractWorkflowController {
             var contract = contractRepository.findForLeave(request.getContractId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng"));
             if (!contract.getRoomId().equals(roomId) || !contract.getTenantId().equals(request.getTenantId())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Yêu cầu không khớp phòng và người đại diện hợp đồng");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Yêu cầu không khớp phòng và người đại diện hợp đồng");
             }
             var existing = moveOutSettlementRepository.findByContractId(contract.getId());
             if (existing.isEmpty()) {
@@ -112,12 +112,14 @@ public class ContractWorkflowController {
                 }
                 LocalDate date = request.getMoveOutDate() != null ? request.getMoveOutDate() : LocalDate.now();
                 boolean forfeit = contract.getEndDate() != null && date.isBefore(contract.getEndDate());
-                BigDecimal deposit = contract.getDepositAmount() != null ? contract.getDepositAmount() : BigDecimal.ZERO;
+                BigDecimal deposit = contract.getDepositAmount() != null ? contract.getDepositAmount()
+                        : BigDecimal.ZERO;
                 moveOutSettlementRepository.save(MoveOutSettlement.builder()
                         .contractId(contract.getId()).roomId(roomId).tenantId(contract.getTenantId())
                         .moveOutDate(date).depositAmount(deposit).forfeitDeposit(forfeit)
                         .refundAmount(forfeit ? BigDecimal.ZERO : deposit)
-                        .bankAccount(request.getBankAccount()).bankName(request.getBankName()).accountHolder(request.getAccountHolder())
+                        .bankAccount(request.getBankAccount()).bankName(request.getBankName())
+                        .accountHolder(request.getAccountHolder())
                         .reason(request.getNote()).status("APPROVED").refundStatus("PENDING").build());
             }
         } else if ("RENEW_CONTRACT".equals(type)) {
@@ -144,8 +146,7 @@ public class ContractWorkflowController {
     @PostMapping("/settlements/{id}/preview")
     public Object previewSettlement(
             @PathVariable Long id, @RequestBody Map<String, BigDecimal> body,
-            @RequestHeader("X-User-Roles") String roles
-    ) {
+            @RequestHeader("X-User-Roles") String roles) {
         manager(roles);
         var settlement = findSettlement(id);
         return Map.of("success", true, "data", quote(settlement, settlementContract(settlement), body));
@@ -192,8 +193,7 @@ public class ContractWorkflowController {
     public Object settle(
             @PathVariable Long id,
             @RequestBody Map<String, BigDecimal> body,
-            @RequestHeader("X-User-Roles") String roles
-    ) {
+            @RequestHeader("X-User-Roles") String roles) {
         manager(roles);
 
         MoveOutSettlement settlement = findSettlement(id);
@@ -238,8 +238,7 @@ public class ContractWorkflowController {
     public Object vote(
             @PathVariable Long id,
             @RequestBody Map<String, Boolean> body,
-            @RequestHeader("X-User-Id") Long userId
-    ) {
+            @RequestHeader("X-User-Id") Long userId) {
         Boolean approved = Boolean.TRUE.equals(body.get("approved"));
         RoomRequestVote vote = RoomRequestVote.builder()
                 .requestId(id)
@@ -273,7 +272,8 @@ public class ContractWorkflowController {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng"));
 
         if (contract.getStatus() != ContractStatus.ACTIVE) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Confirm receipts on the rental request before activating a contract");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Confirm receipts on the rental request before activating a contract");
         }
 
         contract.setDepositPaid(true);
@@ -297,8 +297,8 @@ public class ContractWorkflowController {
             LocalDate moveOutDate,
             String bankAccount,
             String bankName,
-            String accountHolder
-    ) {}
+            String accountHolder) {
+    }
 
     public record SettlementRequestBody(
             Long contractId,
@@ -318,8 +318,7 @@ public class ContractWorkflowController {
             String refundStatus,
             LocalDateTime settledAt,
             String reason,
-            String status
-    ) {
+            String status) {
         BigDecimal resolvedDeposit() {
             return originalDeposit != null ? originalDeposit : depositAmount;
         }
@@ -333,11 +332,13 @@ public class ContractWorkflowController {
         return Map.of("success", true, "data", roomRequestRepository.findAll(Sort.by(Sort.Direction.DESC, "id")));
     }
 
-    public record DepositReceiptBody(BigDecimal amount, String receiptReference) {}
+    public record DepositReceiptBody(BigDecimal amount, String receiptReference) {
+    }
 
     @PostMapping("/requests/{id}/deposit")
     public Map<String, Object> confirmReservationDeposit(@PathVariable Long id,
-            @RequestBody DepositReceiptBody body, @RequestHeader(value = "X-User-Roles", defaultValue = "") String roles) {
+            @RequestBody DepositReceiptBody body,
+            @RequestHeader(value = "X-User-Roles", defaultValue = "") String roles) {
         manager(roles);
         return Map.of("success", true, "data", reservations.confirmReceipt(id, body.amount(), body.receiptReference()));
     }
@@ -360,7 +361,8 @@ public class ContractWorkflowController {
     @ResponseStatus(HttpStatus.CREATED)
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public Map<String, Object> createRoomRequest(@RequestBody RoomRequestBody req) {
-        if ("RENT".equals(ReservationService.normalizeType(req.type()))) return createRequest(req);
+        if ("RENT".equals(ReservationService.normalizeType(req.type())))
+            return createRequest(req);
         return new TransactionTemplate(transactionManager).execute(status -> createRequest(req));
     }
 
@@ -372,21 +374,25 @@ public class ContractWorkflowController {
         Boolean forfeitDeposit = req.forfeitDeposit();
         if ("CHECKOUT".equals(type) || "RETURN".equals(type)) {
             type = "CHECKOUT";
-            if (req.contractId() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu hợp đồng trả phòng");
+            if (req.contractId() == null)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu hợp đồng trả phòng");
             var contract = contractRepository.findForLeave(req.contractId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng"));
             if (contract.getStatus() != ContractStatus.ACTIVE || !contract.getRoomId().equals(req.targetRoomId())
                     || !contract.getTenantId().equals(req.tenantId())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Hợp đồng không khớp người đại diện và phòng đang thuê");
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Hợp đồng không khớp người đại diện và phòng đang thuê");
             }
             var existing = roomRequestRepository.findByTenantId(req.tenantId()).stream()
                     .filter(q -> ("CHECKOUT".equals(q.getType()) || "RETURN".equals(q.getType()))
-                            && (req.contractId().equals(q.getContractId()) || req.targetRoomId().equals(q.getTargetRoomId()))
+                            && (req.contractId().equals(q.getContractId())
+                                    || req.targetRoomId().equals(q.getTargetRoomId()))
                             && !"REJECTED".equals(q.getStatus()) && !"CANCELLED".equals(q.getStatus())
                             && !"COMPLETED".equals(q.getStatus()) && !"SETTLED".equals(q.getStatus()))
                     .findFirst();
             if (existing.isPresent()) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Bạn đã có đơn trả phòng đang chờ xử lý cho phòng này. Chỉ được nộp 1 đơn.");
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Bạn đã có đơn trả phòng đang chờ xử lý cho phòng này. Chỉ được nộp 1 đơn.");
             }
             LocalDate date = req.moveOutDate() != null ? req.moveOutDate() : LocalDate.now();
             forfeitDeposit = contract.getEndDate() != null && date.isBefore(contract.getEndDate());
@@ -399,7 +405,8 @@ public class ContractWorkflowController {
                 .currentRoomId(req.currentRoomId())
                 .durationMonths(req.durationMonths())
                 .note(req.note())
-                .moveOutDate(req.moveOutDate()).bankAccount(req.bankAccount()).bankName(req.bankName()).accountHolder(req.accountHolder())
+                .moveOutDate(req.moveOutDate()).bankAccount(req.bankAccount()).bankName(req.bankName())
+                .accountHolder(req.accountHolder())
                 .forfeitDeposit(forfeitDeposit != null ? forfeitDeposit : false)
                 .status("RENT".equals(type) ? "PENDING" : req.status() != null ? req.status() : "PENDING")
                 .reviewedAt("RENT".equals(type) ? null : req.reviewedAt())
@@ -413,30 +420,44 @@ public class ContractWorkflowController {
     public Map<String, Object> updateRoomRequest(
             @PathVariable Long id,
             @RequestBody RoomRequestBody req,
-            @RequestHeader("X-User-Roles") String roles
-    ) {
+            @RequestHeader("X-User-Roles") String roles) {
         manager(roles);
         RoomRequest existing = roomRequestRepository.findForReservation(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (ReservationService.isRent(existing) || "RENT".equals(ReservationService.normalizeType(req.type()))
                 || existing.getHoldExpiresAt() != null
                 || (existing.getPaidDepositAmount() != null && existing.getPaidDepositAmount().signum() > 0)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Rental reservations must use the deposit or cancellation endpoints");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Rental reservations must use the deposit or cancellation endpoints");
         }
-        if (req.type() != null) existing.setType(req.type());
-        if (req.contractId() != null) existing.setContractId(req.contractId());
-        if (req.tenantId() != null) existing.setTenantId(req.tenantId());
-        if (req.targetRoomId() != null) existing.setTargetRoomId(req.targetRoomId());
-        if (req.currentRoomId() != null) existing.setCurrentRoomId(req.currentRoomId());
-        if (req.durationMonths() != null) existing.setDurationMonths(req.durationMonths());
-        if (req.note() != null) existing.setNote(req.note());
-        if (req.moveOutDate() != null) existing.setMoveOutDate(req.moveOutDate());
-        if (req.bankAccount() != null) existing.setBankAccount(req.bankAccount());
-        if (req.bankName() != null) existing.setBankName(req.bankName());
-        if (req.accountHolder() != null) existing.setAccountHolder(req.accountHolder());
-        if (req.forfeitDeposit() != null) existing.setForfeitDeposit(req.forfeitDeposit());
-        if (req.status() != null) existing.setStatus(req.status());
-        if (req.reviewedAt() != null) existing.setReviewedAt(req.reviewedAt());
+        if (req.type() != null)
+            existing.setType(req.type());
+        if (req.contractId() != null)
+            existing.setContractId(req.contractId());
+        if (req.tenantId() != null)
+            existing.setTenantId(req.tenantId());
+        if (req.targetRoomId() != null)
+            existing.setTargetRoomId(req.targetRoomId());
+        if (req.currentRoomId() != null)
+            existing.setCurrentRoomId(req.currentRoomId());
+        if (req.durationMonths() != null)
+            existing.setDurationMonths(req.durationMonths());
+        if (req.note() != null)
+            existing.setNote(req.note());
+        if (req.moveOutDate() != null)
+            existing.setMoveOutDate(req.moveOutDate());
+        if (req.bankAccount() != null)
+            existing.setBankAccount(req.bankAccount());
+        if (req.bankName() != null)
+            existing.setBankName(req.bankName());
+        if (req.accountHolder() != null)
+            existing.setAccountHolder(req.accountHolder());
+        if (req.forfeitDeposit() != null)
+            existing.setForfeitDeposit(req.forfeitDeposit());
+        if (req.status() != null)
+            existing.setStatus(req.status());
+        if (req.reviewedAt() != null)
+            existing.setReviewedAt(req.reviewedAt());
         return Map.of("success", true, "data", roomRequestRepository.save(existing));
     }
 
@@ -444,16 +465,55 @@ public class ContractWorkflowController {
     @Transactional
     public Map<String, Object> deleteRoomRequest(
             @PathVariable Long id,
-            @RequestHeader("X-User-Roles") String roles
-    ) {
+            @RequestHeader("X-User-Roles") String roles) {
         manager(roles);
         RoomRequest existing = roomRequestRepository.findForReservation(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (ReservationService.isRent(existing) || existing.getHoldExpiresAt() != null
                 || (existing.getPaidDepositAmount() != null && existing.getPaidDepositAmount().signum() > 0)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Reservation and payment history must be retained; cancel the reservation instead");
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Reservation and payment history must be retained; cancel the reservation instead");
         }
         roomRequestRepository.deleteById(id);
+        return Map.of("success", true, "data", id);
+    }
+
+    @PatchMapping("/requests/{id}/tenant-edit")
+    @Transactional
+    public Map<String, Object> tenantUpdateRoomRequest(
+            @PathVariable Long id,
+            @RequestBody RoomRequestBody req
+    ) {
+        RoomRequest existing = roomRequestRepository.findForReservation(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu"));
+        if (req.tenantId() != null && !java.util.Objects.equals(existing.getTenantId(), req.tenantId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Bạn không có quyền chỉnh sửa yêu cầu này");
+        }
+        if (!"PENDING".equals(existing.getStatus()) && !"HOLDING".equals(existing.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Chỉ có thể chỉnh sửa yêu cầu đang chờ duyệt");
+        }
+        if (existing.getPaidDepositAmount() != null && existing.getPaidDepositAmount().signum() > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu đã có biên nhận đặt cọc, không thể chỉnh sửa");
+        }
+        if (req.durationMonths() != null) {
+            if (req.durationMonths() < 1 || req.durationMonths() > 120) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thời hạn thuê phải từ 1 đến 120 tháng");
+            }
+            existing.setDurationMonths(req.durationMonths());
+        }
+        if (req.note() != null) {
+            existing.setNote(req.note());
+        }
+        return Map.of("success", true, "data", roomRequestRepository.save(existing));
+    }
+
+    @DeleteMapping("/requests/{id}/tenant-delete")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public Map<String, Object> tenantDeleteRoomRequest(
+            @PathVariable Long id,
+            @RequestParam(required = false) Long tenantId
+    ) {
+        reservations.deleteUnpaidReservation(id, tenantId);
         return Map.of("success", true, "data", id);
     }
 
@@ -473,9 +533,11 @@ public class ContractWorkflowController {
         }
         var contract = contractRepository.findForLeave(req.contractId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy hợp đồng"));
-        if (contract.getStatus() != ContractStatus.ACTIVE) throw new ResponseStatusException(HttpStatus.CONFLICT, "Hợp đồng không còn hiệu lực");
+        if (contract.getStatus() != ContractStatus.ACTIVE)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Hợp đồng không còn hiệu lực");
         var existing = moveOutSettlementRepository.findByContractId(req.contractId());
-        if (existing.isPresent()) return Map.of("success", true, "data", existing.get());
+        if (existing.isPresent())
+            return Map.of("success", true, "data", existing.get());
         BigDecimal deposit = contract.getDepositAmount() != null ? contract.getDepositAmount() : BigDecimal.ZERO;
         boolean forfeit = contract.getEndDate() != null && req.moveOutDate().isBefore(contract.getEndDate());
         MoveOutSettlement saved = moveOutSettlementRepository.save(MoveOutSettlement.builder()

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { QrCode, Wallet } from 'lucide-react';
+import { CheckCircle2, Loader2, QrCode, Wallet } from 'lucide-react';
 import { createDemoWallet } from '../../features/payments/api/demo-wallet';
 import { generateSePayQrUrl } from '../../features/payments/api/sepay.api';
 import { checkWalletTopUp, createWalletTopUp, getTenantWallet } from '../../features/payments/api/wallet.api';
 import Modal from '../shared/Modal';
 
 const vnd = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' });
+const AUTO_CHECK_INTERVAL_MS = 5000;
 const buttonClass = 'rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50';
 const primaryButton = `${buttonClass} bg-indigo-600 text-white hover:bg-indigo-700`;
 const secondaryButton = `${buttonClass} bg-slate-100 text-slate-700 hover:bg-slate-200`;
@@ -18,6 +19,7 @@ export default function TenantWallet({ testMode, tenantId }) {
   const [topUp, setTopUp] = useState(null);
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
+  const [autoChecking, setAutoChecking] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
   const inFlight = useRef(false);
@@ -37,6 +39,44 @@ export default function TenantWallet({ testMode, tenantId }) {
     void loadWallet(controller.signal);
     return () => controller.abort();
   }, [loadWallet]);
+
+  // Tự động kiểm tra giao dịch SePay mỗi 5 giây khi đang mở mã VietQR ở trạng thái PENDING
+  const pendingTopUpId = view === 'DETAIL' && !demo && topUp?.status === 'PENDING' ? topUp.id : null;
+  useEffect(() => {
+    if (!pendingTopUpId) return undefined;
+    let cancelled = false;
+
+    const pollOnce = async () => {
+      if (cancelled || inFlight.current) return;
+      inFlight.current = true;
+      setAutoChecking(true);
+      try {
+        const result = await checkWalletTopUp(pendingTopUpId);
+        if (cancelled) return;
+        if (result?.status === 'CONFIRMED') {
+          setTopUp(result);
+          setError('');
+          setFeedback('Nạp tiền thành công! Số dư tài khoản đã được cập nhật.');
+          await loadWallet();
+        }
+      } catch {
+        // Bỏ qua lỗi mạng tạm thời trong lúc poll nền và tự thử lại ở chu kỳ tiếp theo
+      } finally {
+        inFlight.current = false;
+        if (!cancelled) setAutoChecking(false);
+      }
+    };
+
+    const timer = setInterval(() => {
+      void pollOnce();
+    }, AUTO_CHECK_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      setAutoChecking(false);
+    };
+  }, [pendingTopUpId, loadWallet]);
 
   const run = async action => {
     if (inFlight.current) return;
@@ -153,6 +193,17 @@ export default function TenantWallet({ testMode, tenantId }) {
           )}
           {view === 'DETAIL' && topUp && (
             <div className="space-y-3 text-sm text-slate-700">
+              {topUp.status === 'CONFIRMED' && (
+                <div role="status" className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-900">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                  <div>
+                    <p className="font-bold">Nạp tiền thành công!</p>
+                    <p className="mt-0.5 text-xs text-emerald-800">
+                      Đã cộng {vnd.format(topUp.amount)} vào số dư tài khoản của bạn.
+                    </p>
+                  </div>
+                </div>
+              )}
               {topUp.status === 'PENDING' && !demo && (
                 <img className="mx-auto h-52 w-52 object-contain" alt="Mã VietQR nạp tiền"
                   src={generateSePayQrUrl({
@@ -163,15 +214,24 @@ export default function TenantWallet({ testMode, tenantId }) {
                 <dt>Số tiền</dt><dd className="font-bold">{vnd.format(topUp.amount)}</dd>
                 {!demo && <><dt>Ngân hàng</dt><dd>{topUp.bank}</dd><dt>Tài khoản nhận</dt><dd>{topUp.accountNumber}</dd></>}
                 <dt>Nội dung</dt><dd className="break-all font-mono">{topUp.reference}</dd>
-                <dt>Trạng thái</dt><dd>{topUp.status === 'CONFIRMED' ? 'Đã nạp' : 'Chờ xác nhận'}</dd>
+                <dt>Trạng thái</dt>
+                <dd className={topUp.status === 'CONFIRMED' ? 'font-bold text-emerald-700' : 'font-semibold text-amber-700'}>
+                  {topUp.status === 'CONFIRMED' ? 'Đã hoàn thành' : 'Chờ chuyển khoản'}
+                </dd>
               </dl>
               {topUp.status === 'PENDING' && (
                 <>
                   <p className="text-xs text-slate-600">{demo
                     ? 'Mô phỏng bước thanh toán VietQR để thử cập nhật số dư.'
-                    : 'Chuyển đúng số tiền và nội dung. Mỗi mã QR dùng cho một lần chuyển.'}</p>
+                    : 'Chuyển đúng số tiền và nội dung. Hệ thống tự động kiểm tra mỗi 5 giây và báo hoàn thành ngay khi nhận được tiền.'}</p>
+                  {!demo && (
+                    <p role="status" className="flex items-center gap-2 text-xs font-medium text-indigo-700">
+                      <Loader2 className={`h-3.5 w-3.5 ${autoChecking ? 'animate-spin' : ''}`} />
+                      <span>{autoChecking ? 'Đang kiểm tra giao dịch từ SePay…' : 'Đang chờ nhận tiền (tự động kiểm tra mỗi 5 giây)…'}</span>
+                    </p>
+                  )}
                   <button type="button" disabled={busy} onClick={check} className={primaryButton}>
-                    {busy ? 'Đang kiểm tra…' : demo ? 'Mô phỏng chuyển khoản' : 'Kiểm tra giao dịch'}
+                    {busy ? 'Đang kiểm tra…' : demo ? 'Mô phỏng chuyển khoản' : 'Kiểm tra ngay'}
                   </button>
                 </>
               )}

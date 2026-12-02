@@ -1,0 +1,13 @@
+discovery-server 17572
+api-gateway 12620
+auth-service 10516
+room-service 20532
+tenant-service 23360
+contract-service 28048
+meter-service 10128
+billing-service 13680
+payment-service 22404
+maintenance-service 15528
+notification-service 19268
+report-service 24008
+ai-service 26928
