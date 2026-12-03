@@ -6,7 +6,7 @@ import ResidentRequestsModal from '../../../components/rooms/ResidentRequestsMod
 import RoomMembersModal from '../../../components/rooms/RoomMembersModal.jsx';
 import RoomQuotaModal from '../../../components/rooms/RoomQuotaModal.jsx';
 import RoomMaintenanceModal from '../../../components/rooms/RoomMaintenanceModal.jsx';
-import { getStaffPendingRoomQueues } from '../../../components/layouts/sidebarBadges.js';
+import { getStaffPendingRoomQueues } from '../room.queues.js';
 import { useReservationRefresh } from '../useReservationRefresh.js';
 import { groupRoomsByProperty } from '../room.presentation.js';
 

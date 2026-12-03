@@ -1,9 +1,10 @@
-import { filterManagedProperties } from '../../features/properties/property.rules.js';
 import { getPendingMaintenanceCount } from '../../features/maintenance/maintenance.queue.js';
+import { createStaffScopeMatcher, getStaffPendingRoomQueues, sameId } from '../../features/rooms/room.queues.js';
 import { isRentalRequest, tenantRoomRequests } from '../../features/rooms/room.rules.js';
 
+export { getStaffPendingRoomQueues };
+
 const UNPAID_STATUSES = new Set(['UNPAID', 'OVERDUE', 'PENDING']);
-const sameId = (a, b) => a != null && b != null && String(a) === String(b);
 
 const badge = (count, tone = 'purple') => (count > 0 ? { count, tone } : null);
 
@@ -24,52 +25,6 @@ function getAdminBadges(data = {}) {
     '/admin/houses': badge(pendingHouses, 'amber'),
     '/admin/saas-invoices': badge(unpaidSaas, 'rose'),
   });
-}
-
-function createStaffScopeMatcher({ boardingHouses = [], rooms = [] }, user) {
-  if (user?.role === 'ADMIN') return () => true;
-  const managedHouses = filterManagedProperties(boardingHouses, user);
-  const houseCodes = new Set(managedHouses.map(house => house.code).filter(Boolean));
-  if (houseCodes.size === 0) return () => false;
-
-  return item => {
-    if (item.houseCode && houseCodes.has(item.houseCode)) return true;
-    const roomId = item.roomId ?? item.targetRoomId;
-    const roomNumber = item.room ?? item.roomNumber ?? item.targetRoom ?? item.currentRoom;
-    const matchedRoom = rooms.find(
-      room => (roomId != null && sameId(room.id, roomId)) || (roomNumber && room.number === roomNumber)
-    );
-    return Boolean(matchedRoom?.houseCode && houseCodes.has(matchedRoom.houseCode));
-  };
-}
-
-export function getStaffPendingRoomQueues(data = {}, user) {
-  const {
-    boardingHouses = [],
-    rooms = [],
-    roomRequests = [],
-    roommateRequestsV2 = [],
-    moveOutSettlements = [],
-  } = data;
-
-  const belongsToStaff = createStaffScopeMatcher({ boardingHouses, rooms }, user);
-
-  const pendingRoomRequests = roomRequests.filter(
-    request => ['PENDING', 'HOLDING', 'ROOMMATES_APPROVED'].includes(request.status) && belongsToStaff(request)
-  );
-  const pendingRoommates = roommateRequestsV2.filter(
-    request => request.status === 'PENDING' && belongsToStaff(request)
-  );
-  const pendingSettlements = moveOutSettlements.filter(
-    settlement => settlement.refundStatus !== 'COMPLETED' && settlement.status !== 'COMPLETED' && belongsToStaff(settlement)
-  );
-
-  return {
-    pendingRoomRequests,
-    pendingRoommates,
-    pendingSettlements,
-    totalPendingCount: pendingRoomRequests.length + pendingRoommates.length + pendingSettlements.length,
-  };
 }
 
 function getStaffBadges(data = {}, user) {
