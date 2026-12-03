@@ -20,6 +20,7 @@ export default function ResidentRequestsModal({
   cancelRentalRequest,
   approveRoomRequest,
   moveOutSettlements = [],
+  roommateRequests,
   onOpenSettlement,
   onSuccessToast,
   roomFilter,
@@ -27,6 +28,7 @@ export default function ResidentRequestsModal({
 }) {
   const { roommateRequestsV2 = [], rooms = [], contracts = [], roomMembers = [], loading, reviewRoommateRequest } = useData();
   const [activeTab, setActiveTab] = useState('REQUESTS'); // 'REQUESTS' | 'CHECKOUT' | 'ROOMMATES'
+  const [showRequestHistory, setShowRequestHistory] = useState(false);
   const [amounts, setAmounts] = useState({});
   const [reasons, setReasons] = useState({});
   const [roommateNotes, setRoommateNotes] = useState({});
@@ -34,12 +36,17 @@ export default function ResidentRequestsModal({
   const [error, setError] = useState('');
   const inFlight = useRef(false);
 
+  const isPendingRoomRequest = (req) => ['PENDING', 'HOLDING', 'ROOMMATES_APPROVED'].includes(req.status);
+  const pendingRoomRequests = roomRequests.filter(isPendingRoomRequest);
+  const historyRoomRequests = roomRequests.filter((req) => !isPendingRoomRequest(req));
+  const displayedRoomRequests = showRequestHistory ? historyRoomRequests : pendingRoomRequests;
+
   const approvedCheckoutWithoutSettlement = roomRequests.filter(
     (req) => req.type === 'CHECKOUT' && req.status === 'APPROVED'
       && !moveOutSettlements.some((item) => item.contractId === req.contractId)
   );
-  const pendingSettlements = moveOutSettlements.filter((item) => item.refundStatus !== 'COMPLETED');
-  const pendingRoommates = roommateRequestsV2.filter((row) => row.status === 'PENDING');
+  const pendingSettlements = moveOutSettlements.filter((item) => item.refundStatus !== 'COMPLETED' && item.status !== 'COMPLETED');
+  const pendingRoommates = (roommateRequests ?? roommateRequestsV2).filter((row) => row.status === 'PENDING');
 
   const confirmReceipt = async req => {
     if (inFlight.current) return;
@@ -104,7 +111,7 @@ export default function ResidentRequestsModal({
         {/* Tabs gộp tất cả các loại đơn/yêu cầu */}
         <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl font-bold flex-wrap">
           {[
-            { id: 'REQUESTS', label: `Đơn phòng & Đặt cọc (${roomRequests.length})` },
+            { id: 'REQUESTS', label: `Đơn phòng & Đặt cọc (${pendingRoomRequests.length})` },
             { id: 'CHECKOUT', label: `Trả phòng & Quyết toán (${pendingSettlements.length + approvedCheckoutWithoutSettlement.length})` },
             { id: 'ROOMMATES', label: `Yêu cầu ở ghép (${pendingRoommates.length})` }
           ].map((tab) => (
@@ -138,10 +145,34 @@ export default function ResidentRequestsModal({
           {/* TAB 1: Đơn phòng & Đặt cọc */}
           {activeTab === 'REQUESTS' && (
             <>
-              {roomRequests.length === 0 && (
-                <p className="text-center py-6 text-slate-400">Không có đơn phòng hay đặt cọc nào cần xử lý.</p>
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setShowRequestHistory(false)}
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      !showRequestHistory ? 'bg-white text-purple-700 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Cần xử lý ({pendingRoomRequests.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowRequestHistory(true)}
+                    className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                      showRequestHistory ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    Lịch sử ({historyRoomRequests.length})
+                  </button>
+                </div>
+              </div>
+              {displayedRoomRequests.length === 0 && (
+                <p className="text-center py-6 text-slate-400">
+                  {showRequestHistory ? 'Chưa có lịch sử đơn đã xử lý.' : 'Không có đơn phòng hay đặt cọc nào cần xử lý.'}
+                </p>
               )}
-              {roomRequests.map(req => {
+              {displayedRoomRequests.map(req => {
                 const rental = isRentalRequest(req);
                 const saved = pendingReceipt(req.id);
                 return (

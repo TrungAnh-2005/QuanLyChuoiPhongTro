@@ -3,6 +3,7 @@ package com.rental.room.controller;
 import com.rental.room.dto.ApiResponse;
 import com.rental.room.dto.BoardingHouseResponse;
 import com.rental.room.dto.CreateBoardingHouseRequest;
+import com.rental.room.dto.DistrictSummaryResponse;
 import com.rental.room.service.BoardingHouseService;
 import com.rental.room.exception.AppException;
 import jakarta.validation.Valid;
@@ -31,9 +32,20 @@ public class BoardingHouseController {
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<List<BoardingHouseResponse>>> getAllBoardingHouses() {
-        List<BoardingHouseResponse> response = boardingHouseService.getAllBoardingHouses();
+    public ResponseEntity<ApiResponse<List<BoardingHouseResponse>>> getAllBoardingHouses(
+            @RequestParam(required = false) String district,
+            @RequestParam(required = false) String status
+    ) {
+        List<BoardingHouseResponse> response = (district == null && status == null)
+                ? boardingHouseService.getAllBoardingHouses()
+                : boardingHouseService.getAllBoardingHouses(district, status);
         return ResponseEntity.ok(ApiResponse.success(response, "Get all boarding houses successfully"));
+    }
+
+    @GetMapping("/districts")
+    public ResponseEntity<ApiResponse<List<DistrictSummaryResponse>>> getDistricts() {
+        List<DistrictSummaryResponse> response = boardingHouseService.getDistrictSummaries();
+        return ResponseEntity.ok(ApiResponse.success(response, "Get districts successfully"));
     }
 
     @PutMapping("/{id}")

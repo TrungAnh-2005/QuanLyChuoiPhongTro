@@ -2,9 +2,11 @@ package com.rental.room.service.impl;
 
 import com.rental.room.dto.BoardingHouseResponse;
 import com.rental.room.dto.CreateBoardingHouseRequest;
+import com.rental.room.dto.DistrictSummaryResponse;
 import com.rental.room.entity.BoardingHouse;
 import com.rental.room.entity.Building;
 import com.rental.room.entity.Floor;
+import com.rental.room.entity.Room;
 import com.rental.room.entity.RoomStatus;
 import com.rental.room.exception.AppException;
 import com.rental.room.repository.BoardingHouseRepository;
@@ -14,13 +16,20 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.text.Collator;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class BoardingHouseServiceImpl implements BoardingHouseService {
+
+    public static final String UNASSIGNED_DISTRICT = "Khu vực khác";
 
     private final BoardingHouseRepository boardingHouseRepository;
 
@@ -40,6 +49,9 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
                 .totalRooms(request.getTotalRooms())
 
                 .address(request.getAddress().trim())
+                .ward(trimToNull(request.getWard()))
+                .district(trimToNull(request.getDistrict()))
+                .city(trimToNull(request.getCity()))
                 .managerPhone(request.getManagerPhone() != null ? request.getManagerPhone().trim() : null)
                 .buildings(new ArrayList<>())
                 .build();
@@ -72,6 +84,92 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<BoardingHouseResponse> getAllBoardingHouses(String district, String status) {
+        String normalizedDistrict = trimToNull(district);
+        String normalizedStatus = trimToNull(status);
+        return boardingHouseRepository.findAll().stream()
+                .filter(house -> {
+                    if (normalizedStatus != null) {
+                        String houseStatus = house.getStatus() != null ? house.getStatus() : "ACTIVE";
+                        if (!houseStatus.equalsIgnoreCase(normalizedStatus)) {
+                            return false;
+                        }
+                    }
+                    if (normalizedDistrict != null) {
+                        return resolveDistrict(house).equalsIgnoreCase(normalizedDistrict);
+                    }
+                    return true;
+                })
+                .map(this::mapToResponse)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<DistrictSummaryResponse> getDistrictSummaries() {
+        List<BoardingHouse> activeHouses = boardingHouseRepository.findAll().stream()
+                .filter(house -> house.getStatus() == null || "ACTIVE".equalsIgnoreCase(house.getStatus()))
+                .collect(Collectors.toList());
+
+        Map<String, List<BoardingHouse>> grouped = new LinkedHashMap<>();
+        Map<String, String> displayLabels = new LinkedHashMap<>();
+        for (BoardingHouse house : activeHouses) {
+            String districtLabel = resolveDistrict(house);
+            String key = districtLabel.toLowerCase(Locale.ROOT);
+            displayLabels.putIfAbsent(key, districtLabel);
+            grouped.computeIfAbsent(key, k -> new ArrayList<>()).add(house);
+        }
+
+        Collator collator = Collator.getInstance(Locale.forLanguageTag("vi-VN"));
+        return grouped.entrySet().stream()
+                .map(entry -> {
+                    String districtLabel = displayLabels.get(entry.getKey());
+                    List<BoardingHouse> houses = entry.getValue();
+                    List<Room> rooms = houses.stream()
+                            .filter(h -> h.getBuildings() != null)
+                            .flatMap(h -> h.getBuildings().stream())
+                            .filter(b -> b.getFloors() != null)
+                            .flatMap(b -> b.getFloors().stream())
+                            .filter(f -> f.getRooms() != null)
+                            .flatMap(f -> f.getRooms().stream())
+                            .collect(Collectors.toList());
+
+                    int availableCount = (int) rooms.stream()
+                            .filter(r -> r.getStatus() == RoomStatus.AVAILABLE)
+                            .count();
+
+                    BigDecimal minPrice = rooms.stream()
+                            .map(Room::getBasePrice)
+                            .filter(p -> p != null && p.compareTo(BigDecimal.ZERO) > 0)
+                            .min(BigDecimal::compareTo)
+                            .orElse(BigDecimal.ZERO);
+
+                    BigDecimal maxPrice = rooms.stream()
+                            .map(Room::getBasePrice)
+                            .filter(p -> p != null && p.compareTo(BigDecimal.ZERO) > 0)
+                            .max(BigDecimal::compareTo)
+                            .orElse(BigDecimal.ZERO);
+
+                    return DistrictSummaryResponse.builder()
+                            .district(districtLabel)
+                            .houseCount(houses.size())
+                            .totalRoomsCount(rooms.size())
+                            .availableRoomsCount(availableCount)
+                            .minPrice(minPrice)
+                            .maxPrice(maxPrice)
+                            .build();
+                })
+                .sorted((a, b) -> {
+                    boolean aOther = UNASSIGNED_DISTRICT.equalsIgnoreCase(a.getDistrict());
+                    boolean bOther = UNASSIGNED_DISTRICT.equalsIgnoreCase(b.getDistrict());
+                    if (aOther != bOther) return aOther ? 1 : -1;
+                    return collator.compare(a.getDistrict(), b.getDistrict());
+                })
+                .collect(Collectors.toList());
+    }
+
+    @Override
     @Transactional
     public BoardingHouseResponse updateBoardingHouse(Long id, CreateBoardingHouseRequest request) {
         BoardingHouse boardingHouse = boardingHouseRepository.findLockedById(id)
@@ -88,6 +186,9 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
         if ("LOCKED".equals(nextStatus)) requireVacantHouse(boardingHouse);
         boardingHouse.setName(request.getName().trim());
         boardingHouse.setAddress(request.getAddress().trim());
+        if (request.getWard() != null) boardingHouse.setWard(trimToNull(request.getWard()));
+        if (request.getDistrict() != null) boardingHouse.setDistrict(trimToNull(request.getDistrict()));
+        if (request.getCity() != null) boardingHouse.setCity(trimToNull(request.getCity()));
         boardingHouse.setManagerPhone(request.getManagerPhone() != null ? request.getManagerPhone().trim() : null);
 
         boardingHouse.setCode(request.getCode());
@@ -157,9 +258,23 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
 
                 .name(entity.getName())
                 .address(entity.getAddress())
+                .ward(entity.getWard())
+                .district(entity.getDistrict())
+                .city(entity.getCity())
                 .managerPhone(entity.getManagerPhone())
                 .totalBuildings(entity.getBuildings() != null ? entity.getBuildings().size() : 0)
                 .createdAt(entity.getCreatedAt())
                 .build();
+    }
+
+    private String resolveDistrict(BoardingHouse house) {
+        String d = trimToNull(house.getDistrict());
+        return d != null ? d : UNASSIGNED_DISTRICT;
+    }
+
+    private String trimToNull(String value) {
+        if (value == null) return null;
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

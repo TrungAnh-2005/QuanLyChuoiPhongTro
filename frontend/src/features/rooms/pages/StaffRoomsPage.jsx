@@ -6,6 +6,7 @@ import ResidentRequestsModal from '../../../components/rooms/ResidentRequestsMod
 import RoomMembersModal from '../../../components/rooms/RoomMembersModal.jsx';
 import RoomQuotaModal from '../../../components/rooms/RoomQuotaModal.jsx';
 import RoomMaintenanceModal from '../../../components/rooms/RoomMaintenanceModal.jsx';
+import { getStaffPendingRoomQueues } from '../../../components/layouts/sidebarBadges.js';
 import { useReservationRefresh } from '../useReservationRefresh.js';
 import { groupRoomsByProperty } from '../room.presentation.js';
 
@@ -20,7 +21,7 @@ import { useData } from '../../../shared/data/RentalDataContext';
 import MoveOutSettlementModal from '../../../components/contracts/MoveOutSettlementModal';
 import TrialExpiryBanner from '../../../components/subscriptions/TrialExpiryBanner';
 
-import { isRoomLocked, hasRoomOccupants } from '../room.rules.js';
+import { isRoomLocked, hasRoomOccupants, isRentalRequest } from '../room.rules.js';
 
 const isZeroSandbox = true;
 
@@ -131,6 +132,7 @@ export default function StaffRoomsPage() {
     setReviewingRequest(req.id);
     try {
       if (approved) await approveRoomRequest(req.id);
+      else if (isRentalRequest(req)) await cancelRentalRequest(req.id, 'Quản lý từ chối yêu cầu thuê phòng');
       else await rejectRoomRequest(req.id);
     } catch { /* ApiStatus shows the failed mutation and its server message. */ }
     finally { reviewInFlight.current = false; setReviewingRequest(null); }
@@ -160,16 +162,17 @@ export default function StaffRoomsPage() {
     [filteredRooms, staffManageableHouses],
   );
 
-  const pendingRequestsCount = useMemo(() => {
-    const reqCount = (roomRequests || []).filter((req) => {
-      if (!['PENDING', 'HOLDING'].includes(req.status)) return false;
-      if (user?.role === 'ADMIN') return true;
-      return staffHouseCodes.includes(req.houseCode);
-    }).length;
-    const settlementCount = (moveOutSettlements || []).filter((item) => item.refundStatus !== 'COMPLETED').length;
-    const roommateCount = (roommateRequestsV2 || []).filter((row) => row.status === 'PENDING').length;
-    return reqCount + settlementCount + roommateCount;
-  }, [roomRequests, moveOutSettlements, roommateRequestsV2, staffHouseCodes, user?.role]);
+  const staffPendingQueues = useMemo(
+    () => getStaffPendingRoomQueues({
+      boardingHouses: apiBoardingHouses,
+      rooms,
+      roomRequests,
+      roommateRequestsV2,
+      moveOutSettlements,
+    }, user),
+    [apiBoardingHouses, rooms, roomRequests, roommateRequestsV2, moveOutSettlements, user]
+  );
+  const pendingRequestsCount = staffPendingQueues.totalPendingCount;
 
   const handleOpenAddModal = () => {
     if (staffRooms.length >= maxRoomsAllowed) {
@@ -411,7 +414,8 @@ try {
           confirmRoomRequestDeposit={confirmRoomRequestDeposit}
           cancelRentalRequest={cancelRentalRequest}
           approveRoomRequest={approveRoomRequest}
-          moveOutSettlements={moveOutSettlements}
+          moveOutSettlements={staffPendingQueues.pendingSettlements}
+          roommateRequests={staffPendingQueues.pendingRoommates}
           onOpenSettlement={(item) => {
             setShowRequestsManager(false);
             setActiveSettlementModal(item);

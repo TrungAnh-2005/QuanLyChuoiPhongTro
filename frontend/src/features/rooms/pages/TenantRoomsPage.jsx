@@ -1,7 +1,10 @@
 import { getHouseFullAddress } from '../../properties/property.presentation.js';
 import { buildTenantPropertyCatalog, roomBelongsToProperty } from '../../properties/property.catalog.js';
+import { mapProperty } from '../../properties/property.mapper.js';
 import { getRoomImage } from '../room.presentation.js';
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import api from '../../../shared/api/client';
+import { data as extractApiData, camel } from '../../../shared/utils/data.js';
 
 import {
   MapPin,
@@ -27,7 +30,7 @@ export default function TenantRoomsPage() {
 }
 
 function TenantRoomMarketplace({ currentTenant }) {
-  const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
+  const { boardingHouses: apiBoardingHouses = [] } = useData() || {};
 
 
   const {
@@ -38,7 +41,13 @@ function TenantRoomMarketplace({ currentTenant }) {
   } = useData();
 
   const [selectedHouse, setSelectedHouse] = useState('ALL');
-  const [selectedAddress, setSelectedAddress] = useState(null);
+  const [selectedDistrict, setSelectedDistrict] = useState(null);
+  const [districts, setDistricts] = useState([]);
+  const [loadingDistricts, setLoadingDistricts] = useState(true);
+  const [districtsError, setDistrictsError] = useState('');
+  const [districtHouses, setDistrictHouses] = useState([]);
+  const [loadingDistrictHouses, setLoadingDistrictHouses] = useState(false);
+  const [districtHousesError, setDistrictHousesError] = useState('');
   const [tenantViewAllFlat, setTenantViewAllFlat] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
@@ -57,18 +66,76 @@ function TenantRoomMarketplace({ currentTenant }) {
   const [actionToast, setActionToast] = useState(null);
 
 
-  const { visibleHouses: visibleHousesForUser, visibleRooms, addressGroups } = useMemo(
+  const { visibleHouses: visibleHousesForUser, visibleRooms } = useMemo(
     () => buildTenantPropertyCatalog(apiBoardingHouses, rooms),
     [apiBoardingHouses, rooms],
   );
 
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingDistricts(true);
+    setDistrictsError('');
+    api.get('/properties/districts')
+      .then((res) => {
+        if (cancelled) return;
+        const list = extractApiData(res);
+        setDistricts(Array.isArray(list) ? list.map(camel) : []);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setDistrictsError(err.message || 'Không thể tải danh sách quận / huyện.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDistricts(false);
+      });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedDistrict) {
+      setDistrictHouses([]);
+      setDistrictHousesError('');
+      setLoadingDistrictHouses(false);
+      return;
+    }
+    let cancelled = false;
+    setLoadingDistrictHouses(true);
+    setDistrictHousesError('');
+    api.get('/properties', { params: { district: selectedDistrict, status: 'ACTIVE' } })
+      .then((res) => {
+        if (cancelled) return;
+        const list = extractApiData(res);
+        const mapped = Array.isArray(list) ? list.map((item) => mapProperty(camel(item))) : [];
+        setDistrictHouses(mapped);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setDistrictHousesError(err.message || `Không thể tải danh sách cơ sở tại ${selectedDistrict}.`);
+        setDistrictHouses([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDistrictHouses(false);
+      });
+    return () => { cancelled = true; };
+  }, [selectedDistrict]);
+
+  const selectedHouseObj = useMemo(() => {
+    if (selectedHouse === 'ALL') return null;
+    return districtHouses.find((h) => h.code === selectedHouse)
+      || visibleHousesForUser.find((h) => h.code === selectedHouse)
+      || null;
+  }, [selectedHouse, districtHouses, visibleHousesForUser]);
+
   // Lọc phòng hiển thị
   const filteredRooms = useMemo(() => {
     return visibleRooms.filter((room) => {
-      if (selectedHouse !== 'ALL' && room.houseCode !== selectedHouse) return false;
-      if (selectedAddress && !tenantViewAllFlat && selectedHouse === 'ALL') {
-        const h = visibleHousesForUser.find((house) => house.code === room.houseCode);
-        if (!h || getHouseFullAddress(h) !== selectedAddress) return false;
+      if (selectedHouse !== 'ALL') {
+        if (selectedHouseObj ? !roomBelongsToProperty(room, selectedHouseObj) : room.houseCode !== selectedHouse) {
+          return false;
+        }
+      }
+      if (selectedDistrict && !tenantViewAllFlat && selectedHouse === 'ALL') {
+        if (!districtHouses.some((house) => roomBelongsToProperty(room, house))) return false;
       }
       if (filterStatus === 'AVAILABLE' && room.status !== 'AVAILABLE') return false;
       if (filterStatus === 'HOLDING' && room.status !== 'HOLDING') return false;
@@ -88,7 +155,7 @@ function TenantRoomMarketplace({ currentTenant }) {
 
       return true;
     });
-  }, [visibleRooms, selectedHouse, selectedAddress, tenantViewAllFlat, visibleHousesForUser, filterStatus, priceRange, searchTerm]);
+  }, [visibleRooms, selectedHouse, selectedHouseObj, selectedDistrict, districtHouses, tenantViewAllFlat, filterStatus, priceRange, searchTerm]);
 
   const handleDepositClick = async (room) => {
     if (reservationInFlight.current) return;
@@ -102,8 +169,10 @@ function TenantRoomMarketplace({ currentTenant }) {
     setReservingRoomId(room.id);
     setReservationError('');
     try {
-      const result = await submitRoomRequest({ type: 'RENT', tenantId: currentTenant.id, targetRoomId: room.id, durationMonths: 12,
-        note: 'Đặt cọc giữ phòng. Khoản nộp trước 1.000.000 đ tính vào tổng cọc một tháng tiền thuê; chờ quản lý xác nhận tiền thực nhận.' });
+      const result = await submitRoomRequest({
+        type: 'RENT', tenantId: currentTenant.id, targetRoomId: room.id, durationMonths: 12,
+        note: 'Đặt cọc giữ phòng. Khoản nộp trước 1.000.000 đ tính vào tổng cọc một tháng tiền thuê; chờ quản lý xác nhận tiền thực nhận.'
+      });
       const hold = result.data || result;
       newlyHeldRooms.current.set(room.id, { ...hold, roomNumber: room.number });
       setSelectedHold({ ...hold, roomNumber: room.number });
@@ -126,10 +195,10 @@ function TenantRoomMarketplace({ currentTenant }) {
             <MapPin className="w-3.5 h-3.5" />
             <span>
               {selectedHouse !== 'ALL'
-                ? `Cơ sở: ${visibleHousesForUser.find((h) => h.code === selectedHouse)?.name || selectedHouse}`
-                : selectedAddress && !tenantViewAllFlat
-                ? `Địa chỉ: ${selectedAddress}`
-                : 'Tra Cứu Phòng Trọ Theo Địa Chỉ & Cơ Sở'}
+                ? `Cơ sở: ${selectedHouseObj?.name || selectedHouse}`
+                : selectedDistrict && !tenantViewAllFlat
+                  ? `Quận / Huyện: ${selectedDistrict}`
+                  : 'Tra Cứu Phòng Trọ Theo Quận / Huyện & Cơ Sở'}
             </span>
           </div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
@@ -168,33 +237,31 @@ function TenantRoomMarketplace({ currentTenant }) {
           <button
             type="button"
             onClick={() => {
-              setSelectedAddress(null);
+              setSelectedDistrict(null);
               setTenantViewAllFlat(false);
               setSelectedHouse('ALL');
             }}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-              !selectedAddress && selectedHouse === 'ALL' && !tenantViewAllFlat
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition-all cursor-pointer ${!selectedDistrict && selectedHouse === 'ALL' && !tenantViewAllFlat
                 ? 'bg-purple-600 text-white font-extrabold shadow-sm'
                 : 'text-slate-600 hover:text-purple-700 hover:bg-purple-50'
-            }`}
+              }`}
           >
-            <span>🏠 Tất Cả Địa Chỉ</span>
+            <span>🏠 Tất Cả Quận / Huyện</span>
           </button>
 
-          {selectedAddress && !tenantViewAllFlat && (
+          {selectedDistrict && !tenantViewAllFlat && (
             <>
               <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
               <button
                 type="button"
                 onClick={() => setSelectedHouse('ALL')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                  selectedHouse === 'ALL'
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition-all cursor-pointer ${selectedHouse === 'ALL'
                     ? 'bg-purple-600 text-white font-extrabold shadow-sm'
                     : 'text-slate-600 hover:text-purple-700 hover:bg-purple-50'
-                }`}
+                  }`}
               >
                 <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                <span>{selectedAddress}</span>
+                <span>{selectedDistrict}</span>
               </button>
             </>
           )}
@@ -204,7 +271,7 @@ function TenantRoomMarketplace({ currentTenant }) {
               <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
               <span className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-100 text-purple-900 font-extrabold border border-purple-200">
                 <Building2 className="w-3.5 h-3.5 text-purple-700" />
-                <span>{visibleHousesForUser.find((h) => h.code === selectedHouse)?.name || selectedHouse}</span>
+                <span>{selectedHouseObj?.name || selectedHouse}</span>
               </span>
             </>
           )}
@@ -225,13 +292,13 @@ function TenantRoomMarketplace({ currentTenant }) {
               type="button"
               onClick={() => {
                 setTenantViewAllFlat(false);
-                setSelectedAddress(null);
+                setSelectedDistrict(null);
                 setSelectedHouse('ALL');
               }}
               className="flex items-center gap-1.5 text-xs font-bold text-purple-700 bg-purple-50 hover:bg-purple-100 border border-purple-200 px-3.5 py-1.5 rounded-xl transition-all cursor-pointer"
             >
               <MapPin className="w-3.5 h-3.5 text-purple-600" />
-              <span>Quay lại tìm theo Địa chỉ</span>
+              <span>Quay lại tìm theo Quận / Huyện</span>
             </button>
           ) : (
             <button
@@ -248,88 +315,142 @@ function TenantRoomMarketplace({ currentTenant }) {
         </div>
       </div>
 
-      {/* BƯỚC 1: Chọn địa chỉ đã lưu */}
-      {selectedHouse === 'ALL' && !selectedAddress && !tenantViewAllFlat ? (
+      {/* BƯỚC 1: Chọn Quận / Huyện */}
+      {selectedHouse === 'ALL' && !selectedDistrict && !tenantViewAllFlat ? (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-2">
               <MapPin className="w-4 h-4 text-purple-600" />
-              <span>Bước 1: Chọn Địa Chỉ Bạn Muốn Tìm Trọ</span>
+              <span>Bước 1: Chọn Quận / Huyện Bạn Muốn Tìm Trọ</span>
             </h2>
             <span className="text-xs text-slate-500 font-medium">
-              {addressGroups.length} địa chỉ ({visibleHousesForUser.length} cơ sở)
+              {districts.length} quận / huyện ({districts.reduce((sum, g) => sum + (Number(g.houseCount) || 0), 0)} cơ sở)
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {addressGroups.map((group) => (
-              <div
-                key={group.address}
-                onClick={() => setSelectedAddress(group.address)}
-                className="bento-card p-5 cursor-pointer hover:shadow-xl hover:border-purple-300 hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between group border-slate-200/90 bg-white"
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-100 to-indigo-100 text-purple-700 flex items-center justify-center font-bold text-xl group-hover:from-purple-600 group-hover:to-indigo-600 group-hover:text-white transition-all shadow-inner">
-                      <MapPin className="w-6 h-6" />
-                    </div>
-                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      Còn {group.availableRoomsCount} phòng trống
-                    </span>
+          {districtsError && (
+            <p role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
+              {districtsError}
+            </p>
+          )}
+
+          {loadingDistricts ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="bento-card p-5 bg-white border-slate-200/90 animate-pulse space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div className="w-12 h-12 rounded-2xl bg-slate-100" />
+                    <div className="w-28 h-6 rounded-full bg-slate-100" />
                   </div>
+                  <div className="h-5 w-40 rounded bg-slate-100" />
+                  <div className="h-3 w-32 rounded bg-slate-100" />
+                  <div className="h-10 w-full rounded-xl bg-slate-50" />
+                </div>
+              ))}
+            </div>
+          ) : districts.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center text-slate-400 text-sm">
+              Hiện chưa có dữ liệu quận / huyện nào đang hoạt động.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {districts.map((group) => {
+                const minPrice = Number(group.minPrice) || 0;
+                const maxPrice = Number(group.maxPrice) || 0;
+                return (
+                  <div
+                    key={group.district}
+                    onClick={() => setSelectedDistrict(group.district)}
+                    className="bento-card p-5 cursor-pointer hover:shadow-xl hover:border-purple-300 hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between group border-slate-200/90 bg-white"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-purple-100 to-indigo-100 text-purple-700 flex items-center justify-center font-bold text-xl group-hover:from-purple-600 group-hover:to-indigo-600 group-hover:text-white transition-all shadow-inner">
+                          <MapPin className="w-6 h-6" />
+                        </div>
+                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          Còn {group.availableRoomsCount || 0} phòng trống
+                        </span>
+                      </div>
 
-                  <h3 className="text-lg font-black text-slate-900 mt-4 group-hover:text-purple-700 transition-colors">
-                    {group.address}
-                  </h3>
-                  <p className="text-xs text-slate-500 font-medium mt-1">
-                    Gồm {group.houses.length} cơ sở nhà trọ trực thuộc
-                  </p>
+                      <h3 className="text-lg font-black text-slate-900 mt-4 group-hover:text-purple-700 transition-colors">
+                        {group.district}
+                      </h3>
+                      <p className="text-xs text-slate-500 font-medium mt-1">
+                        Gồm {group.houseCount || 0} cơ sở nhà trọ trực thuộc
+                      </p>
 
-                  <div className="mt-4 p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Mức giá:</span>
-                      <span className="font-extrabold text-purple-700">
-                        {group.minPrice > 0 ? `${(group.minPrice / 1000000).toFixed(1)} Tr` : '3.0 Tr'} - {group.maxPrice > 0 ? `${(group.maxPrice / 1000000).toFixed(1)} Tr` : '5.0 Tr'}/tháng
-                      </span>
+                      <div className="mt-4 p-3 bg-slate-50 rounded-xl border border-slate-100 space-y-1.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Mức giá:</span>
+                          <span className="font-extrabold text-purple-700">
+                            {minPrice > 0 && maxPrice > 0
+                              ? `${(minPrice / 1000000).toFixed(1)} Tr - ${(maxPrice / 1000000).toFixed(1)} Tr/tháng`
+                              : 'Đang cập nhật'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-purple-600 group-hover:text-purple-700">
+                      <span>Khám phá các cơ sở</span>
+                      <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                     </div>
                   </div>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-bold text-purple-600 group-hover:text-purple-700">
-                  <span>Khám phá các cơ sở</span>
-                  <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
-      ) : selectedHouse === 'ALL' && selectedAddress && !tenantViewAllFlat ? (
-        /* BƯỚC 2: Chọn cơ sở tại địa chỉ đã chọn */
+      ) : selectedHouse === 'ALL' && selectedDistrict && !tenantViewAllFlat ? (
+        /* BƯỚC 2: Chọn cơ sở tại Quận / Huyện đã chọn (GET theo quận / huyện) */
         <div className="space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-700 flex items-center gap-2">
               <Building2 className="w-4 h-4 text-purple-600" />
-              <span>Bước 2: Chọn Cơ Sở Nhà Trọ Tại {selectedAddress}</span>
+              <span>Bước 2: Chọn Cơ Sở Nhà Trọ Tại {selectedDistrict}</span>
             </h2>
             <button
               type="button"
-              onClick={() => setSelectedAddress(null)}
+              onClick={() => setSelectedDistrict(null)}
               className="text-xs font-bold text-purple-600 hover:underline cursor-pointer"
             >
-              ← Đổi địa chỉ khác
+              ← Đổi quận / huyện khác
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {visibleHousesForUser
-              .filter((h) => getHouseFullAddress(h) === selectedAddress)
-              .map((house) => {
+          {districtHousesError && (
+            <p role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
+              {districtHousesError}
+            </p>
+          )}
+
+          {loadingDistrictHouses ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="bento-card p-5 bg-white border-slate-200/90 animate-pulse space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="w-10 h-10 rounded-2xl bg-slate-100" />
+                    <div className="w-24 h-6 rounded-full bg-slate-100" />
+                  </div>
+                  <div className="h-4 w-44 rounded bg-slate-100" />
+                  <div className="h-3 w-full rounded bg-slate-100" />
+                </div>
+              ))}
+            </div>
+          ) : districtHouses.length === 0 ? (
+            <div className="bg-white border border-slate-200 rounded-3xl p-10 text-center text-slate-400 text-sm">
+              Không tìm thấy cơ sở nhà trọ nào đang hoạt động tại {selectedDistrict}.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {districtHouses.map((house) => {
                 const houseRooms = visibleRooms.filter(room => roomBelongsToProperty(room, house));
                 const vacantCount = houseRooms.filter((r) => r.status === 'AVAILABLE').length;
 
                 return (
                   <div
-                    key={house.code}
+                    key={house.id || house.code}
                     onClick={() => setSelectedHouse(house.code)}
                     className="bento-card p-5 cursor-pointer hover:shadow-xl hover:border-purple-300 hover:-translate-y-0.5 transition-all group bg-white border-slate-200/90"
                   >
@@ -356,7 +477,8 @@ function TenantRoomMarketplace({ currentTenant }) {
                   </div>
                 );
               })}
-          </div>
+            </div>
+          )}
         </div>
       ) : (
         /* BƯỚC 3: Danh Sách Phòng Trọ */
@@ -368,11 +490,10 @@ function TenantRoomMarketplace({ currentTenant }) {
                 <button
                   key={st}
                   onClick={() => setFilterStatus(st)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    filterStatus === st
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${filterStatus === st
                       ? 'bg-purple-600 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                    }`}
                 >
                   {st === 'ALL' ? 'Tất cả' : roomStatusLabel(st)}
                 </button>
@@ -625,9 +746,8 @@ function TenantRoomMarketplace({ currentTenant }) {
                   <div key={req.id} className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
                     <div className="flex justify-between font-bold">
                       <span>{['RENT', 'RENTAL', 'NEW_RENT'].includes(req.type) ? 'Đơn Thuê Phòng / Đặt Cọc' : req.type === 'TRANSFER' ? 'Đổi Phòng' : 'Ở Ghép'}</span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] ${
-                        req.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                      }`}>
+                      <span className={`px-2 py-0.5 rounded text-[10px] ${req.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                        }`}>
                         {requestStatusLabel(req.status)}
                       </span>
                     </div>
