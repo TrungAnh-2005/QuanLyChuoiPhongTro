@@ -20,6 +20,7 @@ import {
   ArrowLeftRight
 } from 'lucide-react';
 import { scanMeterReading, classifyMeterSubmission } from '../../features/ai/api/ai.api';
+import CameraCaptureModal from '../shared/CameraCaptureModal';
 
 export default function MeterAiScannerModal({
   isOpen,
@@ -125,6 +126,7 @@ export default function MeterAiScannerModal({
   const [isScanningElec, setIsScanningElec] = useState(false);
   const [isScanningWater, setIsScanningWater] = useState(false);
   const [isScanningBoth, setIsScanningBoth] = useState(false);
+  const [cameraTarget, setCameraTarget] = useState(null);
 
   // Kết quả nhận diện
   const [elecResult, setElecResult] = useState(null);
@@ -150,32 +152,34 @@ export default function MeterAiScannerModal({
     }
   }, [currentRoomObj]);
 
+  const applyElecFile = (file) => {
+    if (!file) return;
+    setElecFile(file);
+    setElecPreview(URL.createObjectURL(file));
+    setElecResult(null);
+    setElecError(null);
+    setSwapError(null);
+    setGlobalScanError(null);
+  };
+
   // Xử lý tải ảnh công tơ điện
   const handleElecFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setElecFile(file);
-      setElecPreview(URL.createObjectURL(file));
-      setElecResult(null);
-      setElecError(null);
-      setSwapError(null);
-      setGlobalScanError(null);
-      // KHÔNG alert, KHÔNG kết luận khi mới tải 1 ảnh theo yêu cầu: phải quét cả 2 ảnh mới kết luận
-    }
+    applyElecFile(e.target.files?.[0]);
+  };
+
+  const applyWaterFile = (file) => {
+    if (!file) return;
+    setWaterFile(file);
+    setWaterPreview(URL.createObjectURL(file));
+    setWaterResult(null);
+    setWaterError(null);
+    setSwapError(null);
+    setGlobalScanError(null);
   };
 
   // Xử lý tải ảnh đồng hồ nước
   const handleWaterFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setWaterFile(file);
-      setWaterPreview(URL.createObjectURL(file));
-      setWaterResult(null);
-      setWaterError(null);
-      setSwapError(null);
-      setGlobalScanError(null);
-      // KHÔNG alert, KHÔNG kết luận khi mới tải 1 ảnh theo yêu cầu: phải quét cả 2 ảnh mới kết luận
-    }
+    applyWaterFile(e.target.files?.[0]);
   };
 
   // Hoán đổi vị trí 2 ảnh (Điện ⇄ Nước)
@@ -845,21 +849,47 @@ export default function MeterAiScannerModal({
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                         Đã tải ảnh công tơ điện
                       </span>
+                      <button
+                        type="button"
+                        disabled={isClosed}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('elec');
+                        }}
+                        className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 border border-amber-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Camera className="w-3 h-3" />
+                        <span>Chụp lại</span>
+                      </button>
                     </div>
                   ) : (
-                    <div
-                      onClick={() => elecInputRef.current?.click()}
-                      className="cursor-pointer flex flex-col items-center py-3 w-full"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center mb-1.5">
-                        <UploadCloud className="w-5 h-5" />
+                    <div className="flex flex-col items-center py-3 w-full gap-2">
+                      <div
+                        onClick={() => elecInputRef.current?.click()}
+                        className="cursor-pointer flex flex-col items-center w-full"
+                      >
+                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center mb-1.5">
+                          <UploadCloud className="w-5 h-5" />
+                        </div>
+                        <span className="font-bold text-amber-900 text-xs">
+                          Tải Lên Ảnh Công Tơ Điện
+                        </span>
+                        <span className="text-[10px] text-slate-400 mt-0.5">
+                          Chụp rõ dãy số trên mặt kính đồng hồ EMIC
+                        </span>
                       </div>
-                      <span className="font-bold text-amber-900 text-xs">
-                        Tải Lên Ảnh Công Tơ Điện
-                      </span>
-                      <span className="text-[10px] text-slate-400 mt-0.5">
-                        Chụp rõ dãy số trên mặt kính đồng hồ EMIC
-                      </span>
+                      <button
+                        type="button"
+                        disabled={isClosed}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('elec');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Chụp trực tiếp</span>
+                      </button>
                     </div>
                   )}
                   <input
@@ -1015,21 +1045,47 @@ export default function MeterAiScannerModal({
                         <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                         Đã tải ảnh đồng hồ nước
                       </span>
+                      <button
+                        type="button"
+                        disabled={isClosed}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('water');
+                        }}
+                        className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 disabled:opacity-50 text-blue-800 border border-blue-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Camera className="w-3 h-3" />
+                        <span>Chụp lại</span>
+                      </button>
                     </div>
                   ) : (
-                    <div
-                      onClick={() => waterInputRef.current?.click()}
-                      className="cursor-pointer flex flex-col items-center py-3 w-full"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center mb-1.5">
-                        <UploadCloud className="w-5 h-5" />
+                    <div className="flex flex-col items-center py-3 w-full gap-2">
+                      <div
+                        onClick={() => waterInputRef.current?.click()}
+                        className="cursor-pointer flex flex-col items-center w-full"
+                      >
+                        <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center mb-1.5">
+                          <UploadCloud className="w-5 h-5" />
+                        </div>
+                        <span className="font-bold text-blue-900 text-xs">
+                          Tải Lên Ảnh Đồng Hồ Nước
+                        </span>
+                        <span className="text-[10px] text-slate-400 mt-0.5">
+                          Chụp rõ dãy số hiển thị trên mặt kính m³
+                        </span>
                       </div>
-                      <span className="font-bold text-blue-900 text-xs">
-                        Tải Lên Ảnh Đồng Hồ Nước
-                      </span>
-                      <span className="text-[10px] text-slate-400 mt-0.5">
-                        Chụp rõ dãy số hiển thị trên mặt kính m³
-                      </span>
+                      <button
+                        type="button"
+                        disabled={isClosed}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('water');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Chụp trực tiếp</span>
+                      </button>
                     </div>
                   )}
                   <input
@@ -1212,6 +1268,19 @@ export default function MeterAiScannerModal({
           )}
         </div>
       </div>
+
+      <CameraCaptureModal
+        isOpen={Boolean(cameraTarget)}
+        onClose={() => setCameraTarget(null)}
+        onCapture={(file) => {
+          if (cameraTarget === 'elec') applyElecFile(file);
+          else if (cameraTarget === 'water') applyWaterFile(file);
+        }}
+        title={cameraTarget === 'elec' ? 'Chụp ảnh Công Tơ Điện (kWh)' : 'Chụp ảnh Đồng Hồ Nước (m³)'}
+        subtitle="Canh dãy số trên mặt kính đồng hồ vào giữa khung và đảm bảo đủ sáng"
+        guideType="meter"
+        fileNamePrefix={cameraTarget === 'elec' ? 'cong_to_dien_camera' : 'dong_ho_nuoc_camera'}
+      />
     </div>,
     document.body
   );

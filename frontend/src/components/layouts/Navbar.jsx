@@ -17,7 +17,7 @@ import { useData } from '../../shared/data/RentalDataContext';
 import { Link } from 'react-router-dom';
 
 export default function Navbar({ onOpenMobileMenu = () => {} }) {
-  const { user, logout, switchRole } = useAuth();
+  const { user, logout, switchRole, testMode } = useAuth();
   const dataContext = useData() || {};
   const role = user?.role || 'ADMIN';
 
@@ -82,35 +82,37 @@ export default function Navbar({ onOpenMobileMenu = () => {} }) {
 
       {/* Phải: Chuyển đổi vai trò + Thông báo + Thông tin tài khoản */}
       <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-        {/* Quick Role Switcher trực tiếp trên Navbar */}
-        <div className="hidden sm:flex items-center gap-1.5 bg-amber-50/90 border border-amber-300/80 px-2.5 py-1 rounded-xl text-xs shadow-2xs">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-[11px] font-bold text-amber-900 hidden md:inline">Vai trò:</span>
-          <select
-            value={role}
-            onChange={(e) => {
-              const r = e.target.value;
-              const defaultTenant = (dataContext.tenants || [])[0];
-              switchRole(
-                r,
-                r === 'TENANT' && defaultTenant
-                  ? {
-                      id: defaultTenant.id,
-                      fullName: defaultTenant.fullName,
-                      email: defaultTenant.email,
-                      room: defaultTenant.room,
-                      rooms: defaultTenant.rooms
-                    }
-                  : {}
-              );
-            }}
-            className="bg-transparent font-bold text-slate-800 text-xs focus:outline-none cursor-pointer"
-          >
-            <option value="STAFF">Quản lý (Staff)</option>
-            <option value="TENANT">Khách thuê (Tenant)</option>
-            <option value="ADMIN">Quản trị (Admin)</option>
-          </select>
-        </div>
+        {/* Quick Role Switcher trực tiếp trên Navbar (chỉ hiện khi Test Mode) */}
+        {testMode && (
+          <div className="hidden sm:flex items-center gap-1.5 bg-amber-50/90 border border-amber-300/80 px-2.5 py-1 rounded-xl text-xs shadow-2xs">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="text-[11px] font-bold text-amber-900 hidden md:inline">Vai trò:</span>
+            <select
+              value={role}
+              onChange={(e) => {
+                const r = e.target.value;
+                const defaultTenant = (dataContext.tenants || [])[0];
+                switchRole(
+                  r,
+                  r === 'TENANT' && defaultTenant
+                    ? {
+                        id: defaultTenant.id,
+                        fullName: defaultTenant.fullName,
+                        email: defaultTenant.email,
+                        room: defaultTenant.room,
+                        rooms: defaultTenant.rooms
+                      }
+                    : {}
+                );
+              }}
+              className="bg-transparent font-bold text-slate-800 text-xs focus:outline-none cursor-pointer"
+            >
+              <option value="STAFF">Quản lý (Staff)</option>
+              <option value="TENANT">Khách thuê (Tenant)</option>
+              <option value="ADMIN">Quản trị (Admin)</option>
+            </select>
+          </div>
+        )}
 
         {/* Notification bell & Dropdown */}
         <div className="relative" ref={dropdownRef}>

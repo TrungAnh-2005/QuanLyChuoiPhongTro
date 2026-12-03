@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { Layers, Lock, User, CheckCircle2, ArrowRight, Building2, UserCheck, CreditCard, Sparkles, Phone, Mail } from 'lucide-react';
 import { useAuth } from '../AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 
 export default function LoginPage() {
   const [authMode, setAuthMode] = useState('LOGIN'); // 'LOGIN' | 'REGISTER'
   const [selectedRole, setSelectedRole] = useState('STAFF'); // 'STAFF' (Chủ trọ) | 'TENANT' (Khách thuê)
 
   // Login Form
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('123456');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
 
   // Register Form
   const [regData, setRegData] = useState({
@@ -22,10 +22,14 @@ export default function LoginPage() {
     identityCard: ''
   });
 
-  const { login, register, loading } = useAuth();
+  const { user, login, register, loading } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  if (user) {
+    return <Navigate to="/" replace />;
+  }
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -106,13 +110,6 @@ export default function LoginPage() {
     } else {
       setError(res?.error || 'Đăng ký không thành công. Vui lòng thử lại.');
     }
-  };
-
-  const handleQuickLogin = async (roleName, userVal) => {
-    setUsername(userVal);
-    setPassword('123456');
-    await login(userVal, '123456');
-    navigate('/');
   };
 
   return (
@@ -374,41 +371,6 @@ export default function LoginPage() {
             </button>
           </form>
         )}
-
-        {/* Quick Demo Login */}
-        <div className="mt-6 sm:mt-8 pt-4 sm:pt-6 border-t border-slate-100">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 text-center mb-3">
-            Hoặc Đăng Nhập Nhanh (1 Click Demo)
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <button
-              onClick={() => handleQuickLogin('ADMIN', 'admin')}
-              className="px-2 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold transition-all text-center btn-press shadow-2xs"
-            >
-              👑 Admin
-            </button>
-            <button
-              onClick={() => handleQuickLogin('STAFF_1', 'staff')}
-              className="px-2 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold transition-all text-center btn-press shadow-2xs"
-              title="Staff 1: Quản lý Cơ Sở 1 - Cầu Giấy"
-            >
-              💼 Staff 1 (CS1)
-            </button>
-            <button
-              onClick={() => handleQuickLogin('STAFF_2', 'staff2')}
-              className="px-2 py-2 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200 text-xs font-bold transition-all text-center btn-press shadow-2xs"
-              title="Staff 2: Quản lý Cơ Sở 2 - Bách Khoa"
-            >
-              💼 Staff 2 (CS2)
-            </button>
-            <button
-              onClick={() => handleQuickLogin('TENANT', 'tenant1')}
-              className="px-2 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition-all text-center btn-press shadow-2xs"
-            >
-              🏠 Tenant
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

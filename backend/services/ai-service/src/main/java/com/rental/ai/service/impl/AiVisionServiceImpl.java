@@ -77,6 +77,7 @@ public class AiVisionServiceImpl implements AiVisionService {
             Hãy trích xuất chính xác tuyệt đối các thông tin từ ảnh chụp sang định dạng JSON thuần túy (KHÔNG có markdown code block như ```json).
             Định dạng JSON bắt buộc:
             {
+              "isIdCard": true,
               "idNumber": "chuỗi 12 chữ số CCCD",
               "fullName": "Họ và tên viết hoa có dấu",
               "dateOfBirth": "YYYY-MM-DD",
@@ -87,6 +88,7 @@ public class AiVisionServiceImpl implements AiVisionService {
               "confidenceScore": 0.98,
               "notes": "Độ nhận diện cao"
             }
+            Nếu ảnh tải lên KHÔNG phải là Căn Cước Công Dân (CCCD/CMND) hợp lệ hoặc quá mờ không thể đọc được thông tin, hãy đặt "isIdCard": false, "confidenceScore": 0.0, để rỗng các trường văn bản và giải thích ngắn gọn bằng tiếng Việt trong "notes".
             Nếu chữ bị lóa hay nghiêng, hãy cố gắng suy luận chính xác từ ngữ hành chính Việt Nam.
             """;
 
@@ -108,19 +110,38 @@ public class AiVisionServiceImpl implements AiVisionService {
         }
 
         String rawJson = sendGeminiRequest(parts);
+        return parseIdCardResponse(rawJson);
+    }
+
+    IdCardOcrResponse parseIdCardResponse(String rawJson) throws IOException {
         JsonNode root = objectMapper.readTree(cleanJsonMarkdown(rawJson));
+        String idNumber = getText(root, "idNumber");
+        String fullName = getText(root, "fullName");
+        double confidenceScore = root.has("confidenceScore") && !root.get("confidenceScore").isNull()
+                ? root.get("confidenceScore").asDouble(0.0)
+                : 0.0;
+        boolean isIdCard = !root.has("isIdCard") || root.get("isIdCard").asBoolean(true);
+        boolean success = isIdCard
+                && confidenceScore >= 0.3
+                && StringUtils.hasText(idNumber)
+                && StringUtils.hasText(fullName);
+
+        String notes = getText(root, "notes");
+        if (!success && !StringUtils.hasText(notes)) {
+            notes = "Ảnh không phải Căn Cước Công Dân (CCCD) hợp lệ hoặc không đọc được thông tin.";
+        }
 
         return IdCardOcrResponse.builder()
-                .idNumber(getText(root, "idNumber"))
-                .fullName(getText(root, "fullName"))
+                .idNumber(idNumber)
+                .fullName(fullName)
                 .dateOfBirth(getText(root, "dateOfBirth"))
                 .gender(getText(root, "gender"))
                 .hometown(getText(root, "hometown"))
                 .permanentAddress(getText(root, "permanentAddress"))
                 .expiryDate(getText(root, "expiryDate"))
-                .confidenceScore(root.has("confidenceScore") ? root.get("confidenceScore").asDouble(0.95) : 0.95)
-                .isSuccess(true)
-                .notes(getText(root, "notes"))
+                .confidenceScore(confidenceScore)
+                .isSuccess(success)
+                .notes(notes)
                 .build();
     }
 

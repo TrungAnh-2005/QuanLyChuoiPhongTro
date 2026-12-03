@@ -95,4 +95,5 @@ tests/
 frontend/tests/*
 !frontend/tests/staff-review-flow.test.mjs
 !frontend/tests/*.test.mjs
+BaoCao_Chuong5_KiemThu/
 

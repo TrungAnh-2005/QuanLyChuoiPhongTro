@@ -21,11 +21,15 @@ import {
 } from 'lucide-react';
 
 export default function AppLayout() {
-  const { user, testMode } = useAuth();
+  const { user, testMode, loading: authLoading } = useAuth();
   const { landlordProfiles = [], landlords = [], loading } = useData() || {};
   const { hasActiveRental } = useTenantResidency();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  if (authLoading) {
+    return <DataLoading />;
+  }
 
   if (!user) {
     return <Navigate to="/login" replace />;

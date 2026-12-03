@@ -14,10 +14,12 @@ import {
   Copy,
   AlertTriangle,
   Building2,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Camera
 } from 'lucide-react';
 import { ocrIdCard, validateCccdMatch } from '../../features/ai/api/ai.api';
 import { useData } from '../../shared/data/RentalDataContext';
+import CameraCaptureModal from '../shared/CameraCaptureModal';
 
 const DEFAULT_FACILITIES = [
   { code: 'CS-01', name: 'Nhà Trọ Cầu Giấy - Cơ Sở 1', shortName: 'Cơ Sở 1 - Cầu Giấy', createdBy: 'staff', status: 'ACTIVE' },
@@ -139,6 +141,7 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
   const [isScanning, setIsScanning] = useState(false);
   const [scanSuccess, setScanSuccess] = useState(false);
   const [scanMessage, setScanMessage] = useState('');
+  const [cameraTarget, setCameraTarget] = useState(null);
 
   const frontInputRef = useRef(null);
   const backInputRef = useRef(null);
@@ -197,39 +200,43 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
     }));
   };
 
-  const handleFrontFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setScanSuccess(false);
-      setFrontError(null);
-      setBackError(null);
-      setMismatchError(null);
-      setSwapError(null);
-      setGlobalScanError(null);
-      setSubmitError(null);
+  const applyFrontFile = (file) => {
+    if (!file) return;
+    setScanSuccess(false);
+    setFrontError(null);
+    setBackError(null);
+    setMismatchError(null);
+    setSwapError(null);
+    setGlobalScanError(null);
+    setSubmitError(null);
 
-      // Cho phép chọn ảnh và xem trước mượt mà
-      // TUYỆT ĐỐI KHÔNG kết luận hay chặn lỗi sớm tại bước chọn ảnh (phải quét 2 ảnh mới kết luận)
-      setFrontImage(file);
-      setFrontPreview(URL.createObjectURL(file));
-    }
+    // Cho phép chọn ảnh và xem trước mượt mà
+    // TUYỆT ĐỐI KHÔNG kết luận hay chặn lỗi sớm tại bước chọn ảnh (phải quét 2 ảnh mới kết luận)
+    setFrontImage(file);
+    setFrontPreview(URL.createObjectURL(file));
+  };
+
+  const handleFrontFileChange = (e) => {
+    applyFrontFile(e.target.files?.[0]);
+  };
+
+  const applyBackFile = (file) => {
+    if (!file) return;
+    setScanSuccess(false);
+    setFrontError(null);
+    setBackError(null);
+    setMismatchError(null);
+    setSwapError(null);
+    setGlobalScanError(null);
+    setSubmitError(null);
+
+    // Cho phép chọn ảnh và xem trước mượt mà
+    setBackImage(file);
+    setBackPreview(URL.createObjectURL(file));
   };
 
   const handleBackFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setScanSuccess(false);
-      setFrontError(null);
-      setBackError(null);
-      setMismatchError(null);
-      setSwapError(null);
-      setGlobalScanError(null);
-      setSubmitError(null);
-
-      // Cho phép chọn ảnh và xem trước mượt mà
-      setBackImage(file);
-      setBackPreview(URL.createObjectURL(file));
-    }
+    applyBackFile(e.target.files?.[0]);
   };
 
   const handleSelectSample = (sample) => {
@@ -493,7 +500,7 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
 
     if (onSaveTenant) {
       const saved = await onSaveTenant(newTenant);
-      if(saved?.success===false) return;
+      if (saved?.success === false) return;
     }
     onClose();
   };
@@ -652,15 +659,39 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                     <span className="mt-1 text-[11px] font-bold text-emerald-700">✓ Đã tải mặt trước</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCameraTarget('front');
+                      }}
+                      className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      <Camera className="w-3 h-3" />
+                      <span>Chụp lại</span>
+                    </button>
                   </div>
                 ) : (
-                  <div
-                    onClick={() => frontInputRef.current?.click()}
-                    className="cursor-pointer flex flex-col items-center py-2"
-                  >
-                    <UploadCloud className="w-8 h-8 text-purple-500 mb-1" />
-                    <span className="font-bold text-slate-800">Tải ảnh Mặt Trước CCCD *</span>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Nhấp hoặc kéo thả file vào đây</span>
+                  <div className="flex flex-col items-center py-2 w-full gap-2">
+                    <div
+                      onClick={() => frontInputRef.current?.click()}
+                      className="cursor-pointer flex flex-col items-center w-full"
+                    >
+                      <UploadCloud className="w-8 h-8 text-purple-500 mb-1" />
+                      <span className="font-bold text-slate-800">Tải ảnh Mặt Trước CCCD *</span>
+                      <span className="text-[10px] text-slate-400 mt-0.5">Nhấp để chọn file ảnh</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCameraTarget('front');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Chụp trực tiếp</span>
+                    </button>
                   </div>
                 )}
                 <input
@@ -705,15 +736,39 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                     <span className="mt-1 text-[11px] font-bold text-emerald-700">✓ Đã tải mặt sau</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCameraTarget('back');
+                      }}
+                      className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer"
+                    >
+                      <Camera className="w-3 h-3" />
+                      <span>Chụp lại</span>
+                    </button>
                   </div>
                 ) : (
-                  <div
-                    onClick={() => backInputRef.current?.click()}
-                    className="cursor-pointer flex flex-col items-center py-2"
-                  >
-                    <UploadCloud className="w-8 h-8 text-slate-400 mb-1" />
-                    <span className="font-bold text-slate-700">Tải ảnh Mặt Sau CCCD *</span>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Bắt buộc đủ 2 mặt để AI đối soát 9 trường hợp</span>
+                  <div className="flex flex-col items-center py-2 w-full gap-2">
+                    <div
+                      onClick={() => backInputRef.current?.click()}
+                      className="cursor-pointer flex flex-col items-center w-full"
+                    >
+                      <UploadCloud className="w-8 h-8 text-slate-400 mb-1" />
+                      <span className="font-bold text-slate-700">Tải ảnh Mặt Sau CCCD *</span>
+                      <span className="text-[10px] text-slate-400 mt-0.5">Bắt buộc đủ 2 mặt để AI đối soát 9 trường hợp</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setCameraTarget('back');
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Chụp trực tiếp</span>
+                    </button>
                   </div>
                 )}
                 <input
@@ -989,6 +1044,19 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
           </form>
         </div>
       </div>
+
+      <CameraCaptureModal
+        isOpen={Boolean(cameraTarget)}
+        onClose={() => setCameraTarget(null)}
+        onCapture={(file) => {
+          if (cameraTarget === 'front') applyFrontFile(file);
+          else if (cameraTarget === 'back') applyBackFile(file);
+        }}
+        title={cameraTarget === 'front' ? 'Chụp ảnh Mặt Trước CCCD' : 'Chụp ảnh Mặt Sau CCCD'}
+        subtitle="Giữ thẻ CCCD thẳng, đủ ánh sáng và tránh bóng lóa trước khi chụp"
+        guideType="cccd"
+        fileNamePrefix={cameraTarget === 'front' ? 'cccd_front_camera' : 'cccd_back_camera'}
+      />
     </div>,
     document.body
   );

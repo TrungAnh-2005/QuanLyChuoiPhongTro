@@ -10,10 +10,12 @@ import {
   Loader2,
   Trash2,
   ShieldCheck,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Camera
 } from 'lucide-react';
 import { ocrIdCard } from '../../features/ai/api/ai.api';
 import { checkKycTrialAbuse, registerKycTrial } from '../../features/subscriptions/package.rules';
+import CameraCaptureModal from '../shared/CameraCaptureModal';
 
 const SAMPLE_LANDLORDS = [
   {
@@ -99,6 +101,7 @@ export default function CreateLandlordAiModal({ isOpen, onClose, onSaveLandlord,
   const [isScanning, setIsScanning] = useState(false);
   const [scanSuccess, setScanSuccess] = useState(false);
   const [scanMessage, setScanMessage] = useState('');
+  const [cameraTarget, setCameraTarget] = useState(null);
 
   const frontInputRef = useRef(null);
   const backInputRef = useRef(null);
@@ -158,34 +161,38 @@ export default function CreateLandlordAiModal({ isOpen, onClose, onSaveLandlord,
     setScanMessage(`Đã nạp thành công hồ sơ mẫu CCCD: ${sample.fullName}`);
   };
 
+  const applyFrontFile = (file) => {
+    if (!file) return;
+    setScanSuccess(false);
+    setFrontError(null);
+    setBackError(null);
+    setMismatchError(null);
+    setSwapError(null);
+    setGlobalScanError(null);
+    setSubmitError(null);
+    setFrontImage(file);
+    setFrontPreview(URL.createObjectURL(file));
+  };
+
   const handleFrontFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setScanSuccess(false);
-      setFrontError(null);
-      setBackError(null);
-      setMismatchError(null);
-      setSwapError(null);
-      setGlobalScanError(null);
-      setSubmitError(null);
-      setFrontImage(file);
-      setFrontPreview(URL.createObjectURL(file));
-    }
+    applyFrontFile(e.target.files?.[0]);
+  };
+
+  const applyBackFile = (file) => {
+    if (!file) return;
+    setScanSuccess(false);
+    setFrontError(null);
+    setBackError(null);
+    setMismatchError(null);
+    setSwapError(null);
+    setGlobalScanError(null);
+    setSubmitError(null);
+    setBackImage(file);
+    setBackPreview(URL.createObjectURL(file));
   };
 
   const handleBackFileChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setScanSuccess(false);
-      setFrontError(null);
-      setBackError(null);
-      setMismatchError(null);
-      setSwapError(null);
-      setGlobalScanError(null);
-      setSubmitError(null);
-      setBackImage(file);
-      setBackPreview(URL.createObjectURL(file));
-    }
+    applyBackFile(e.target.files?.[0]);
   };
 
   const triggerScan = async (fImg, bImg) => {
@@ -382,19 +389,29 @@ export default function CreateLandlordAiModal({ isOpen, onClose, onSaveLandlord,
                   <CreditCard className="w-4 h-4 text-indigo-600" />
                   <span>1. Ảnh Mặt Trước (Chân dung & Mã QR)</span>
                 </span>
-                {frontPreview && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setFrontImage(null);
-                      setFrontPreview(null);
-                    }}
-                    className="text-rose-500 hover:text-rose-700 text-xs flex items-center gap-1 cursor-pointer"
+                    onClick={() => setCameraTarget('front')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-bold cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Xóa</span>
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Chụp trực tiếp</span>
                   </button>
-                )}
+                  {frontPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFrontImage(null);
+                        setFrontPreview(null);
+                      }}
+                      className="text-rose-500 hover:text-rose-700 text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {frontPreview ? (
@@ -436,19 +453,29 @@ export default function CreateLandlordAiModal({ isOpen, onClose, onSaveLandlord,
                   <CreditCard className="w-4 h-4 text-purple-600" />
                   <span>2. Ảnh Mặt Sau (Chip vi mạch & Mã MRZ)</span>
                 </span>
-                {backPreview && (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setBackImage(null);
-                      setBackPreview(null);
-                    }}
-                    className="text-rose-500 hover:text-rose-700 text-xs flex items-center gap-1 cursor-pointer"
+                    onClick={() => setCameraTarget('back')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-xs font-bold cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Xóa</span>
+                    <Camera className="w-3.5 h-3.5" />
+                    <span>Chụp trực tiếp</span>
                   </button>
-                )}
+                  {backPreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBackImage(null);
+                        setBackPreview(null);
+                      }}
+                      className="text-rose-500 hover:text-rose-700 text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {backPreview ? (
@@ -724,6 +751,19 @@ export default function CreateLandlordAiModal({ isOpen, onClose, onSaveLandlord,
           </div>
         </div>
       </div>
+
+      <CameraCaptureModal
+        isOpen={Boolean(cameraTarget)}
+        onClose={() => setCameraTarget(null)}
+        onCapture={(file) => {
+          if (cameraTarget === 'front') applyFrontFile(file);
+          else if (cameraTarget === 'back') applyBackFile(file);
+        }}
+        title={cameraTarget === 'front' ? 'Chụp ảnh Mặt Trước CCCD Chủ trọ' : 'Chụp ảnh Mặt Sau CCCD Chủ trọ'}
+        subtitle="Giữ thẻ CCCD vừa khít khung và tránh bóng phản chiếu"
+        guideType="cccd"
+        fileNamePrefix={cameraTarget === 'front' ? 'cccd_front_camera' : 'cccd_back_camera'}
+      />
     </div>,
     document.body
   );
