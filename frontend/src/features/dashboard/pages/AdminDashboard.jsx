@@ -9,7 +9,6 @@ import {
   PieChart as PieChartIcon,
   ShieldCheck,
   Sparkles,
-  ArrowUpRight,
   Cpu,
   ChevronRight,
   CheckCircle2,
@@ -53,30 +52,35 @@ export default function AdminDashboard() {
     landlords = [],
     landlordProfiles = [],
     boardingHouses: housesList = [],
-    saasInvoices = []
+    saasInvoices = [],
+    microservices = []
   } = useData();
 
-  const isZeroSandbox = true;
-
   // 1. Thống kê Chủ trọ (UC-A01)
-  const totalLandlords = isZeroSandbox ? (landlords.length || 0) : (landlords.length || 3);
+  const totalLandlords = landlords.length;
   const activeLandlords = (landlords || []).filter((l) => l.status === 'ACTIVE').length;
-  const pendingKycCount = (landlordProfiles || []).filter((p) => p.status === 'PENDING').length;
+  const pendingKycCount = landlordProfiles.filter(profile => profile.kycStatus === 'PENDING').length;
 
   // 2. Thống kê Cơ sở chuỗi trọ toàn sàn
-  const totalHouses = isZeroSandbox ? (housesList.length || 0) : (housesList.length || 3);
+  const totalHouses = housesList.length;
   const activeHouses = (housesList || []).filter((h) => h.status === 'ACTIVE' || !h.status).length;
 
   // 3. Thống kê Doanh thu Cước dịch vụ SaaS
   const paidSaasInvoices = (saasInvoices || []).filter((inv) => inv.status === 'PAID');
   const unpaidSaasInvoices = (saasInvoices || []).filter((inv) => inv.status === 'UNPAID');
   const totalSaasRevenue = paidSaasInvoices.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
-  const saasRevenueFormatted = isZeroSandbox
-    ? (totalSaasRevenue > 0 ? (totalSaasRevenue / 1000000).toFixed(1) + 'M ₫' : '0 ₫')
-    : (totalSaasRevenue > 0 ? (totalSaasRevenue / 1000000).toFixed(1) + 'M ₫' : '4.99M ₫');
+  const saasRevenueFormatted = `${totalSaasRevenue.toLocaleString('vi-VN')} ₫`;
+  const onlineServices = microservices.filter(service => service.status === 'UP').length;
 
   // 4. Dữ liệu biểu đồ cước SaaS
-  const saasRevenueChartData = Array.from({length:12},(_,index)=>({month:`T${index+1}`,revenue:(saasInvoices || []).filter(i=>i.status==='PAID' && Number((i.paidAt || '').slice(5,7))===index+1).reduce((sum,i)=>sum+Number(i.amount),0),target:0}));
+  const currentYear = new Date().getFullYear();
+  const saasRevenueChartData = Array.from({ length: 12 }, (_, index) => {
+    const monthKey = `${currentYear}-${String(index + 1).padStart(2, '0')}`;
+    const revenue = paidSaasInvoices
+      .filter(invoice => invoice.paidAt?.startsWith(monthKey))
+      .reduce((sum, invoice) => sum + (Number(invoice.amount) || 0), 0);
+    return { month: `T${index + 1}`, revenue };
+  });
 
   // 5. Cơ cấu phân bổ gói cước bản quyền
   const packageDistributionData = useMemo(() => {
@@ -116,10 +120,6 @@ export default function AdminDashboard() {
             <span className="status-pill status-pill-indigo">
               <Sparkles className="w-3 h-3 text-indigo-600" />
               <span>Microservices SaaS v2.5</span>
-            </span>
-            <span className="status-pill status-pill-success">
-              <span className="pulse-dot-green shrink-0" />
-              <span>Hạ Tầng Trực Tuyến 99.9%</span>
             </span>
             <span className="status-pill bg-purple-100/70 text-purple-700 border border-purple-200">
               <ShieldCheck className="w-3 h-3 text-purple-600" />
@@ -191,7 +191,7 @@ export default function AdminDashboard() {
             {pendingKycCount > 0 ? (
               <span className="text-amber-600 font-semibold">{pendingKycCount} hồ sơ chờ duyệt KYC CCCD</span>
             ) : (
-              '100% hồ sơ pháp lý đã định danh KYC'
+              'Không có hồ sơ KYC chờ duyệt'
             )}
           </p>
         </Link>
@@ -215,7 +215,7 @@ export default function AdminDashboard() {
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
-            {activeHouses} chi nhánh đang hoạt động • Phủ khắp Hà Nội
+            {activeHouses} cơ sở đang hoạt động
           </p>
         </Link>
 
@@ -225,7 +225,7 @@ export default function AdminDashboard() {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider group-hover:text-emerald-600 transition-colors">
-              Doanh Thu Cước SaaS Tháng 9
+              Tổng Cước SaaS Đã Thu
             </span>
             <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold ring-1 ring-emerald-500/10 group-hover:scale-110 transition-transform">
               <DollarSign className="w-5 h-5" />
@@ -235,19 +235,9 @@ export default function AdminDashboard() {
             <span className="text-3xl font-black text-slate-900 font-mono tracking-tight">
               {saasRevenueFormatted}
             </span>
-            {totalSaasRevenue > 0 && !isZeroSandbox ? (
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 flex items-center gap-1">
-                <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>+18.4% MoM</span>
-              </span>
-            ) : (
-              <span className="text-xs font-bold text-slate-500 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200">
-                0% MoM
-              </span>
-            )}
           </div>
           <p className="text-[11px] text-slate-400">
-            {totalSaasRevenue > 0 && !isZeroSandbox ? 'Cước bản quyền thu từ đối tác Chủ trọ' : 'Chưa có cước bản quyền thực thu'}
+            {paidSaasInvoices.length} hóa đơn đã thu
           </p>
         </Link>
 
@@ -257,20 +247,18 @@ export default function AdminDashboard() {
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-400 uppercase tracking-wider group-hover:text-cyan-600 transition-colors">
-              Hạ Tầng 10 Vi Dịch Vụ
+              Trạng Thái Vi Dịch Vụ
             </span>
             <div className="w-10 h-10 rounded-2xl bg-cyan-50 text-cyan-600 flex items-center justify-center font-bold ring-1 ring-cyan-500/10 group-hover:scale-110 transition-transform">
               <Cpu className="w-5 h-5" />
             </div>
           </div>
           <div className="flex items-baseline justify-between">
-            <span className="text-3xl font-black text-slate-900 tracking-tight">10/10</span>
-            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <span>100% Khỏe Mạnh</span>
+            <span className="text-3xl font-black text-slate-900 tracking-tight">
+              {microservices.length ? `${onlineServices}/${microservices.length}` : 'Chưa có dữ liệu'}
             </span>
           </div>
-          <p className="text-[11px] text-slate-400">Eureka • RabbitMQ • SePay • OpenAI Vision</p>
+          <p className="text-[11px] text-slate-400">Dịch vụ trực tuyến theo Eureka</p>
         </Link>
       </div>
 
@@ -284,7 +272,7 @@ export default function AdminDashboard() {
                 <span>Dòng Tiền Cước Bản Quyền & Tăng Trưởng Gói SaaS</span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Doanh thu thuê bao phần mềm thu từ các Chủ trọ qua từng tháng (Đơn vị: VNĐ)
+                Cước phần mềm đã thu theo tháng trong năm {currentYear} (VNĐ)
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs">

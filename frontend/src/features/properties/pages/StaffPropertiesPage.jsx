@@ -1,8 +1,9 @@
-import CreatePropertyModal from '../components/CreatePropertyModal.jsx';
-import EditPropertyModal from '../components/EditPropertyModal.jsx';
+import CreatePropertyModal from '../../../components/properties/CreatePropertyModal.jsx';
+import EditPropertyModal from '../../../components/properties/EditPropertyModal.jsx';
 
-import { getHouseFullAddress } from '../property.presentation.js';
+import { getHouseFullAddress, composeHouseAddress, parseHouseAddress } from '../property.presentation.js';
 import { roomBelongsToProperty } from '../property.catalog.js';
+import { isSameHouse, normalizeRoomNumber } from '../../rooms/room.rules.js';
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
@@ -10,14 +11,17 @@ import { Building2, Plus, MapPin, Search, ExternalLink, CheckCircle2, Clock, Ale
 import { Link } from 'react-router-dom';
 import api from '../../../shared/api/client';
 
-import UpgradePromptModal from '../../subscriptions/components/UpgradePromptModal';
-import BuySaasPackageModal from '../../subscriptions/components/BuySaasPackageModal';
-import PaymentModal from '../../payments/components/PaymentModal';
-import HouseServiceConfigModal from '../components/HouseServiceConfigModal';
-import TrialExpiryBanner from '../../subscriptions/components/TrialExpiryBanner';
+import UpgradePromptModal from '../../../components/subscriptions/UpgradePromptModal';
+import SaasPackageCheckout from '../../../components/subscriptions/SaasPackageCheckout';
+import HouseServiceConfigModal from '../../../components/properties/HouseServiceConfigModal';
+import TrialExpiryBanner from '../../../components/subscriptions/TrialExpiryBanner';
 import { getTrialStatus } from '../../subscriptions/package.rules';
 
 const isZeroSandbox = true;
+const isSameRoom = (first, second) => {
+  const roomNumber = normalizeRoomNumber(first);
+  return roomNumber !== '' && roomNumber === normalizeRoomNumber(second);
+};
 
 
 
@@ -28,9 +32,6 @@ export default function BoardingHousesPage() {
     tenants = [],
     landlords = [],
     landlordProfiles = [],
-    createSaasInvoice,
-    paySaasInvoice,
-    updateLandlordPackage,
     deleteRoom,
     recordHouseDeletion, boardingHouses: apiHouses = [], updateBoardingHouse, approveBoardingHouse, deleteBoardingHouse, refreshData
   } = useData();
@@ -181,7 +182,6 @@ export default function BoardingHousesPage() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [showModal, setShowModal] = useState(false);
-  const [payingSaasInvoice, setPayingSaasInvoice] = useState(null);
   const [serviceConfigModalOpen, setServiceConfigModalOpen] = useState(false);
   const [selectedHouseForConfig, setSelectedHouseForConfig] = useState(() => {
     return isStaff ? (user?.houseCode || (user?.username === 'staff2' ? 'CS-02' : 'CS-01')) : 'CS-01';
@@ -189,6 +189,9 @@ export default function BoardingHousesPage() {
   const [newHouse, setNewHouse] = useState({
     code: '',
     name: '',
+    street: '',
+    district: '',
+    addressDetail: '',
     address: '',
     manager: '',
     managerPhone: '',
@@ -302,6 +305,9 @@ export default function BoardingHousesPage() {
   const [editingHouse, setEditingHouse] = useState(null);
   const [editHouseForm, setEditHouseForm] = useState({
     name: '',
+    street: '',
+    district: '',
+    addressDetail: '',
     address: '',
     manager: '',
     managerPhone: '',
@@ -324,7 +330,11 @@ export default function BoardingHousesPage() {
     e.preventDefault();
     if (!editingHouse) return;
     const cleanName = (editHouseForm.name || '').trim();
-    const cleanAddress = (editHouseForm.address || '').trim();
+    const cleanAddress = composeHouseAddress({
+      detail: editHouseForm.addressDetail,
+      street: editHouseForm.street,
+      district: editHouseForm.district,
+    }) || (editHouseForm.address || '').trim();
     if (!cleanName || !cleanAddress) return;
 
     if (isEditNameDuplicate) {
@@ -374,9 +384,13 @@ export default function BoardingHousesPage() {
       alert(`⚠️ Bạn không có quyền chỉnh sửa cơ sở này!\nCơ sở này do "${house.manager || 'Quản lý khác'}" phụ trách.`);
       return;
     }
+    const parsedAddress = parseHouseAddress(house.address);
     setEditingHouse(house);
     setEditHouseForm({
       name: house.name,
+      street: parsedAddress.street,
+      district: parsedAddress.district,
+      addressDetail: parsedAddress.detail,
       address: house.address,
       manager: house.manager,
       managerPhone: house.managerPhone,
@@ -472,7 +486,11 @@ try {
     }
 
     const cleanName = (newHouse.name || '').trim();
-    const cleanAddress = (newHouse.address || '').trim();
+    const cleanAddress = composeHouseAddress({
+      detail: newHouse.addressDetail,
+      street: newHouse.street,
+      district: newHouse.district,
+    }) || (newHouse.address || '').trim();
     if (!cleanName || !cleanAddress) return;
 
     if (isNewNameDuplicate) {
@@ -512,13 +530,14 @@ try {
 
     const payload = {
       code: newCode,
-      name: newHouse.name,
-      address: newHouse.address,
+      name: cleanName,
+      address: cleanAddress,
       managerName: assignedManager,
       managerPhone: assignedPhone,
       totalFloors: Number(newHouse.floors),
       totalRooms: targetRooms,
       status: initialStatus,
+      imageUrl: newHouse.imageUrl?.trim() || '/assets/images/house_cau_giay.jpg',
       facilities: [
         { facilityName: 'Khóa cổng vân tay' },
         { facilityName: 'Camera an ninh 24/7' },
@@ -538,8 +557,12 @@ try {
       createdAtMs: now,
       createdAt: new Date().toLocaleString('vi-VN'),
       code: newCode,
+<<<<<<< HEAD
       ...newHouse,
       imageUrl: newHouse.imageUrl || '/assets/images/house_cau_giay.jpg',
+=======
+      imageUrl: savedHouse.imageUrl ?? payload.imageUrl,
+>>>>>>> d6936caeceb048f23ab8f83d23bea8e01699052e
       manager: assignedManager,
       managerPhone: assignedPhone,
       createdBy: creatorUser,
@@ -561,6 +584,9 @@ try {
     setNewHouse({
       code: '',
       name: '',
+      street: '',
+      district: '',
+      addressDetail: '',
       address: '',
       manager: '',
       managerPhone: '',
@@ -1227,61 +1253,14 @@ try {
       />
 
       {/* Modal Mua Gói Bản Quyền SaaS */}
-      <BuySaasPackageModal
+      <SaasPackageCheckout
         isOpen={showBuyPackageModal}
         onClose={() => setShowBuyPackageModal(false)}
         currentLandlord={currentLandlord}
         initialPackageCode="PRO"
-        onConfirmPurchase={async (planData) => {
-try {
-
-          setShowBuyPackageModal(false);
-          const targetLandlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
-          const newInv = {
-            id: `SAAS-${Date.now()}`,
-            code: `HD-SAAS-2026-${Date.now().toString().slice(-4)}`,
-            landlordId: targetLandlordId,
-            landlordUsername: user?.username || (targetLandlordId === 2 ? 'staff2' : 'staff'),
-            landlordName: currentLandlord?.fullName || user?.fullName || 'Quản lý cơ sở',
-            landlordPhone: currentLandlord?.phone || user?.phone || '0900.000.000',
-            packageName: planData.packageName,
-            packageCode: planData.packageCode,
-            billingCycle: planData.billingCycle,
-            period: `${planData.months} Tháng`,
-            amount: planData.amount,
-            total: planData.amount,
-            dueDate: new Date(Date.now() + 7 * 86400000).toLocaleDateString('vi-VN'),
-            status: 'UNPAID',
-            isSaas: true
-          };
-          const createdInv = createSaasInvoice ? await createSaasInvoice(newInv) : newInv;
-          setPayingSaasInvoice(createdInv || newInv);
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
-      />
-
-      {/* Modal Cổng Thanh Toán SePay VietQR / VNPay / MoMo Cho Gói SaaS */}
-      <PaymentModal
-        isOpen={!!payingSaasInvoice}
-        onClose={() => setPayingSaasInvoice(null)}
-        onSuccess={async (inv, payMethod) => {
-try {
-
-          const methodLabel = payMethod === 'VNPAY' ? 'Cổng VNPay' : (payMethod === 'MOMO' ? 'Ví MoMo' : 'VietQR / SePay');
-          if (paySaasInvoice) {
-            await paySaasInvoice(inv.id, methodLabel);
-          }
-          const targetLandlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
-          if (updateLandlordPackage) {
-            await updateLandlordPackage(targetLandlordId, inv.packageCode || 'PRO');
-          }
-          setPayingSaasInvoice(null);
-          alert(`🎉 Nộp tiền cước SaaS qua ${methodLabel} thành công!\nGói ${inv.packageName || inv.packageCode} đã được kích hoạt, bạn có thể tạo cơ sở không giới hạn.`);
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
-        invoice={payingSaasInvoice || undefined}
+        onPaid={(invoice, methodLabel) => {
+          alert(`🎉 Nộp tiền cước SaaS qua ${methodLabel} thành công!\nGói ${invoice.packageName || invoice.packageCode} đã được kích hoạt, bạn có thể tạo cơ sở không giới hạn.`);
+        }}
       />
     </div>
   );

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api, { clearSession, setTestRole } from '../../shared/api/client';
 const AuthContext = createContext(null);
 const testMode = import.meta.env.VITE_TEST_MODE === 'true';
@@ -8,6 +9,7 @@ const normalizeUser = (user, token) => ({ ...user, token,
   rooms: user.rooms || [], room: user.room || null,
 });
 export function AuthProvider({ children }) {
+  const navigate = useNavigate();
   const [user, setUser] = useState(testMode ? testUser : null);
   const [loading, setLoading] = useState(!testMode);
   const save = (data) => {
@@ -48,6 +50,17 @@ export function AuthProvider({ children }) {
   };
   const logout = () => { clearSession(); setTestRole('STAFF'); setUser(testMode ? testUser : null); };
   const updateTenantRoom = (_name, rooms) => setUser(prev => prev ? ({ ...prev, rooms: Array.isArray(rooms) ? rooms : [rooms].filter(Boolean), room: Array.isArray(rooms) ? rooms[0] : rooms }) : prev);
-  return <AuthContext.Provider value={{ user, login, logout, register, loading, updateTenantRoom, tenantRooms: {}, testMode, switchRole: (role,fields={}) => { if(testMode) { setTestRole(role); setUser({...testUser,...fields,role}); } else logout(); } }}>{children}</AuthContext.Provider>;
+  const switchRole = (role, fields = {}) => {
+    if (!testMode) {
+      logout();
+      return;
+    }
+    if (role === user?.role) return;
+
+    setTestRole(role);
+    setUser({ ...testUser, ...fields, role });
+    navigate('/', { replace: true });
+  };
+  return <AuthContext.Provider value={{ user, login, logout, register, loading, updateTenantRoom, tenantRooms: {}, testMode, switchRole }}>{children}</AuthContext.Provider>;
 }
 export const useAuth = () => useContext(AuthContext);

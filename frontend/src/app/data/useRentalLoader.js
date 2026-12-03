@@ -25,10 +25,9 @@ export function useRentalLoader({ user, testMode, setState, setDrafts }) {
       ...baseResources,
       readings: '/meters/readings',
       notifications: '/notifications',
-      ...(user.role === 'ADMIN' ? { microservices: '/reports/system-status' } : {}),
       ...(!isTenant ? { revenueReport: '/reports/revenue' } : {}),
       ...(!testMode && user.role === 'STAFF' ? { landlords: '/auth/accounts/me', landlordProfiles: '/auth/profiles' } : {}),
-      ...(!testMode && user.role === 'ADMIN' ? { landlords: '/auth/accounts', landlordProfiles: '/auth/profiles', auditLogs: '/auth/audit-logs', systemIntegrations: '/auth/integrations', microservices: '/reports/system-status' } : {})
+      ...(user.role === 'ADMIN' ? { landlords: '/auth/accounts', landlordProfiles: '/auth/profiles', auditLogs: '/auth/audit-logs', systemIntegrations: '/auth/integrations', microservices: '/reports/system-status' } : {})
     };
     const results = await Promise.allSettled(Object.entries(endpoints).map(async ([key, url]) => {
       const result = data(await api.get(url));

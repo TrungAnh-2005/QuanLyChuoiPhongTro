@@ -13,7 +13,6 @@ import {
   ChevronDown,
   ChevronsUpDown,
   Sparkles,
-  ShieldCheck,
   Layers,
   Crown,
   Lock
@@ -21,9 +20,7 @@ import {
 import { useData } from '../../../shared/data/RentalDataContext';
 
 export default function AdminHousesPage() {
-  const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
-
-  const { landlords = [], boardingHouses = [], approveBoardingHouse, deleteBoardingHouse } = useData();
+  const { landlords = [], boardingHouses: housesList = [], approveBoardingHouse, deleteBoardingHouse, updateBoardingHouse } = useData();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'ACTIVE'
   const [toastMessage, setToastMessage] = useState(null);
@@ -31,77 +28,39 @@ export default function AdminHousesPage() {
   // Expanded landlords state (key: landlord identifier -> boolean)
   const [expandedLandlords, setExpandedLandlords] = useState({});
 
-  const sanitizeHouses = (list) => {
-    if (!Array.isArray(list)) return [];
-    return list;
-  };
-
-  const [housesList, setHousesList] = useState(() => {
-    try {
-      const saved = JSON.stringify(apiBoardingHouses);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [];
-  });
-  useEffect(()=>{setHousesList(apiBoardingHouses);},[apiBoardingHouses]);
-
-
-  useEffect(() => { setHousesList(boardingHouses); },[boardingHouses]);
-  const reloadHouses = () => {
-    try {
-      const saved = JSON.stringify(apiBoardingHouses);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          const filtered = sanitizeHouses(parsed);
-          setHousesList(filtered);
-          if (filtered.length !== parsed.length) {
-            localStorage.setItem('rental_boarding_houses', JSON.stringify(filtered));
-          }
-        }
-      }
-    } catch {}
-  };
-
-  useEffect(() => {
-    reloadHouses();
-    const handleStorage = () => reloadHouses();
-    window.addEventListener('rental:data-loaded', handleStorage);
-    return () => window.removeEventListener('rental:data-loaded', handleStorage);
-  }, []);
-
   const showToast = (msg, type = 'SUCCESS') => {
     setToastMessage({ msg, type });
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const handleApproveHouse = async (code) => {
+  const handleApproveHouse = async (house) => {
     try {
-      await approveBoardingHouse(housesList.find(h=>h.code===code).id);
-    } catch {
-      return;
+      await approveBoardingHouse(house.id);
+      showToast(`Đã phê duyệt cơ sở ${house.code}.`);
+    } catch (error) {
+      showToast(error.message, 'WARNING');
     }
-    const updated = housesList.map((h) =>
-      h.code === code ? { ...h, status: 'ACTIVE', approvedAt: new Date().toLocaleDateString('vi-VN') } : h
-    );
-    setHousesList(updated);
-    try {
-      localStorage.setItem('rental_boarding_houses', JSON.stringify(updated));
-      window.dispatchEvent(new Event('storage'));
-    } catch {}
-    showToast(`✅ Quản Trị Viên đã phê duyệt cơ sở ${code}! Cơ sở đã kích hoạt đưa vào hoạt động chính thức.`);
   };
 
-  const handleRejectHouse = async (code) => {
-    if (window.confirm(`Xác nhận từ chối và gỡ bỏ cơ sở ${code}?`)) {
-      await deleteBoardingHouse(housesList.find(h=>h.code===code).id);
-      const updated = housesList.filter((h) => h.code !== code);
-      setHousesList(updated);
-      try {
-        localStorage.setItem('rental_boarding_houses', JSON.stringify(updated));
-        window.dispatchEvent(new Event('storage'));
-      } catch {}
-      showToast(`Đã từ chối và gỡ bỏ hồ sơ cơ sở ${code}.`, 'WARNING');
+  const handleRejectHouse = async (house) => {
+    if (!window.confirm(`Xác nhận từ chối và xóa hồ sơ cơ sở ${house.code}?`)) return;
+    try {
+      await deleteBoardingHouse(house.id);
+      showToast(`Đã từ chối và xóa hồ sơ cơ sở ${house.code}.`);
+    } catch (error) {
+      showToast(error.message, 'WARNING');
+    }
+  };
+
+  const handleToggleLock = async (house) => {
+    const unlocking = house.status === 'LOCKED';
+    const action = unlocking ? 'mở khóa' : 'tạm khóa';
+    if (!window.confirm(`Xác nhận ${action} cơ sở ${house.code}?`)) return;
+    try {
+      await updateBoardingHouse(house.id, { status: unlocking ? 'ACTIVE' : 'LOCKED' });
+      showToast(`Đã ${action} cơ sở ${house.code}.`);
+    } catch (error) {
+      showToast(error.message, 'WARNING');
     }
   };
 
@@ -678,7 +637,7 @@ export default function AdminHousesPage() {
                                   {h.status === 'PENDING_APPROVAL' ? (
                                     <div className="inline-flex items-center gap-1.5">
                                       <button
-                                        onClick={() => handleApproveHouse(h.code)}
+                                        onClick={() => handleApproveHouse(h)}
                                         className="btn-press px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold shadow-sm transition cursor-pointer flex items-center gap-1"
                                         title="Phê duyệt cơ sở nhà trọ đưa vào hoạt động chính thức"
                                       >
@@ -686,7 +645,7 @@ export default function AdminHousesPage() {
                                         <span>Duyệt Cơ Sở</span>
                                       </button>
                                       <button
-                                        onClick={() => handleRejectHouse(h.code)}
+                                        onClick={() => handleRejectHouse(h)}
                                         className="btn-press px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold transition cursor-pointer"
                                         title="Từ chối yêu cầu và gỡ bỏ cơ sở"
                                       >
@@ -694,12 +653,13 @@ export default function AdminHousesPage() {
                                       </button>
                                     </div>
                                   ) : (
-                                    <div className="inline-flex items-center gap-1.5 justify-end">
-                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-50 text-slate-500 rounded-lg text-[11px] font-semibold border border-slate-200">
-                                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                                        Đã Cấp Phép
-                                      </span>
-                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleLock(h)}
+                                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                                    >
+                                      {h.status === 'LOCKED' ? 'Mở khóa' : 'Tạm khóa'}
+                                    </button>
                                   )}
                                 </td>
                               </tr>

@@ -1,10 +1,11 @@
-import HoldDepositDetails from '../../rooms/components/HoldDepositDetails.jsx';
+import HoldDepositDetails from '../../../components/rooms/HoldDepositDetails.jsx';
 import { tenantRoomRequests, isRentalRequest } from '../../rooms/room.rules.js';
 import { useTenantResidency } from '../../tenants/useTenantResidency';
 import { useReservationRefresh } from '../../rooms/useReservationRefresh.js';
-import LeaveRoomModal from '../components/LeaveRoomModal.jsx';
-import CheckoutRequestModal from '../components/CheckoutRequestModal.jsx';
-import { useState, useMemo, useEffect } from 'react';
+import LeaveRoomModal from '../../../components/dashboard/LeaveRoomModal.jsx';
+import CheckoutRequestModal from '../../../components/dashboard/CheckoutRequestModal.jsx';
+import TenantRequestHistoryModal from '../../../components/dashboard/TenantRequestHistoryModal.jsx';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Home, Users, Receipt, CheckCircle2, Clock, CreditCard, Wrench, ShieldCheck, X, LogOut, UserPlus, FileText, Sparkles, ChevronRight, Shield, ArrowRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
@@ -23,13 +24,13 @@ function getRoomImage(room) {
   return '/assets/images/room_studio_1.jpg';
 }
 
-import ResidentContractModal from '../../contracts/components/ResidentContractModal';
-import RoommateRequestModal from '../../contracts/components/RoommateRequestModal';
-import PaymentModal from '../../payments/components/PaymentModal';
+import ResidentContractModal from '../../../components/contracts/ResidentContractModal';
+import RoommateRequestModal from '../../../components/contracts/RoommateRequestModal';
+import PaymentModal from '../../../components/payments/PaymentModal';
 
 export default function UserDashboard() {
   const { user } = useAuth();
-  const { currentTenant: linkedTenant } = useTenantResidency();
+  const { currentTenant: linkedTenant, activeContracts } = useTenantResidency();
   const {
     invoices = [],
     allInvoices = [],
@@ -43,12 +44,15 @@ export default function UserDashboard() {
     signContractElectronically,
     leaveRoom,
     submitCheckoutRequest,
-    voteRoommateRequest
+    voteRoommateRequest,
+    updateTenantRoomRequest,
+    deleteTenantRoomRequest
   } = useData();
 
   // Modals state for Tenant
   const [showContractModal, setShowContractModal] = useState(false);
   const [showRoommateModal, setShowRoommateModal] = useState(false);
+  const [showRequestHistoryModal, setShowRequestHistoryModal] = useState(false);
   const [payingInvoice, setPayingInvoice] = useState(null);
   const [paySuccessToast, setPaySuccessToast] = useState(null);
 
@@ -57,6 +61,9 @@ export default function UserDashboard() {
   const [leaveReason, setLeaveReason] = useState('');
   const [agreedForfeitLeave, setAgreedForfeitLeave] = useState(false);
   const [leaveSuccess, setLeaveSuccess] = useState(false);
+  const [leaveSubmitting, setLeaveSubmitting] = useState(false);
+  const [leaveError, setLeaveError] = useState('');
+  const leaveInFlight = useRef(false);
 
   const [checkoutModal, setCheckoutModal] = useState(null);
   const [checkoutReason, setCheckoutReason] = useState('');
@@ -100,40 +107,56 @@ export default function UserDashboard() {
   const myPendingRentalRequest = tenantRoomRequests(roomRequests, myTenant?.id).find(request => isRentalRequest(request) && ['HOLDING', 'PENDING'].includes(request.status));
   useReservationRefresh(myPendingRentalRequest?.status === 'HOLDING');
 
-  const myMembership = useMemo(() => roomMembers.find(m =>
-    m.tenantId === myTenant?.id && m.status === 'ACTIVE'
-      && contracts.some(c => c.id === m.contractId && c.status === 'ACTIVE')
-  ), [roomMembers, myTenant, contracts]);
-
-  const myRentalContract = useMemo(() => contracts.find(c => c.status === 'ACTIVE'
-    && (c.tenantId === myTenant?.id || c.id === myMembership?.contractId)
-  ), [contracts, myTenant, myMembership]);
+  const myRentalContract = activeContracts[0];
 
   const myRoomNumber = isContractPending ? null : myRentalContract?.roomNumber || null;
   const isRepresentative = Boolean(myRentalContract && myRentalContract.tenantId === myTenant?.id);
+
+  const openLeave = useCallback(roomNumber => {
+    setLeaveModal(roomNumber);
+    setAgreedForfeitLeave(false);
+    setLeaveReason('');
+    setSelectedSuccessor('');
+    setLeaveSuccess(false);
+    setLeaveError('');
+  }, []);
+
+  const pendingCheckoutRequest = useMemo(() => {
+    if (!myRentalContract && !myRoomNumber) return null;
+    const closedStatuses = new Set(['REJECTED', 'CANCELLED', 'COMPLETED', 'SETTLED']);
+    return (roomRequests || []).find((req) => {
+      if (req.type !== 'CHECKOUT' && req.type !== 'RETURN') return false;
+      if (closedStatuses.has(req.status)) return false;
+      if (myRentalContract?.id && req.contractId != null && String(req.contractId) === String(myRentalContract.id)) {
+        return true;
+      }
+      if (myRentalContract?.roomId && req.targetRoomId != null && String(req.targetRoomId) === String(myRentalContract.roomId)) {
+        return true;
+      }
+      const reqRoom = req.targetRoom || req.currentRoom;
+      return Boolean(myRoomNumber && reqRoom && reqRoom === myRoomNumber);
+    }) || null;
+  }, [roomRequests, myRentalContract, myRoomNumber]);
+
+  const hasPendingCheckoutRequest = Boolean(pendingCheckoutRequest);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const action = params.get('action');
     if (action === 'checkout' && myRoomNumber) {
       if (isRepresentative) {
+        if (hasPendingCheckoutRequest) return;
         setCheckoutModal(myRoomNumber);
         setAgreedForfeitDeposit(false);
         setCheckoutReason('');
         setCheckoutSuccess(false);
       } else {
-        setLeaveModal(myRoomNumber);
-        setAgreedForfeitLeave(false);
-        setLeaveReason('');
-        setLeaveSuccess(false);
+        openLeave(myRoomNumber);
       }
     } else if (action === 'leave' && myRoomNumber) {
-      setLeaveModal(myRoomNumber);
-      setAgreedForfeitLeave(false);
-      setLeaveReason('');
-      setLeaveSuccess(false);
+      openLeave(myRoomNumber);
     }
-  }, [myRoomNumber, isRepresentative]);
+  }, [myRoomNumber, isRepresentative, hasPendingCheckoutRequest, openLeave]);
 
   const selectedCheckoutRoomObj = useMemo(() => {
     if (!checkoutModal) return null;
@@ -147,7 +170,7 @@ export default function UserDashboard() {
     if (!leaveModal) return [];
     return (allInvoices || []).filter(inv =>
       inv.roomId === myRentalContract?.roomId && inv.tenantId === myTenant?.id
-        && inv.status !== 'PAID' && inv.status !== 'CANCELLED'
+      && inv.status !== 'PAID' && inv.status !== 'CANCELLED'
     );
   }, [leaveModal, allInvoices, myRentalContract, myTenant]);
 
@@ -172,7 +195,7 @@ export default function UserDashboard() {
 
   const otherRoommates = useMemo(() => (roomMembers || []).filter(m =>
     m.contractId === myRentalContract?.id && m.roomId === myRentalContract?.roomId
-      && m.status === 'ACTIVE' && m.tenantId !== myTenant?.id
+    && m.status === 'ACTIVE' && m.tenantId !== myTenant?.id
   ), [roomMembers, myRentalContract, myTenant]);
 
   const pendingRoommateRequests = useMemo(() => {
@@ -189,25 +212,28 @@ export default function UserDashboard() {
   }, [myRoomNumber, roomRequests, user]);
 
   const handleSendLeave = async (e) => {
-try {
-
     e.preventDefault();
-    if (!leaveModal || !agreedForfeitLeave || hasUnpaidBillsForLeave) return;
-    const roomNumber = typeof leaveModal === 'string' ? leaveModal : leaveModal.number;
+    if (leaveInFlight.current || !leaveModal || !myRentalContract || !agreedForfeitLeave || hasUnpaidBillsForLeave) return;
     if (isRepresentative && otherRoommates.length > 0 && !selectedSuccessor) return;
-    const res = await leaveRoom(roomNumber, user?.fullName, {
-      roomId: myRentalContract?.roomId,
-      successorTenantId: selectedSuccessor ? Number(selectedSuccessor) : null,
-      reason: leaveReason
-    });
-    if (res?.success) {
-      setLeaveSuccess(true);
-    } else {
-      alert(res?.message || 'Không thể rời phòng do chưa hoàn tất nghĩa vụ tài chính.');
-    }
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
+    leaveInFlight.current = true;
+    setLeaveSubmitting(true);
+    setLeaveError('');
+    try {
+      await leaveRoom(myRentalContract.roomNumber, user?.fullName, {
+        roomId: myRentalContract.roomId,
+        contractId: myRentalContract.id,
+        successorTenantId: selectedSuccessor ? Number(selectedSuccessor) : null,
+        reason: leaveReason,
+      });
+      setLeaveSuccess(true);
+    } catch (error) {
+      setLeaveError(error.message || 'Không thể rời phòng.');
+    } finally {
+      leaveInFlight.current = false;
+      setLeaveSubmitting(false);
+    }
+  };
 
   const handleSendCheckout = async (e) => {
     e.preventDefault();
@@ -215,6 +241,10 @@ try {
     setCheckoutError('');
     if (!myRentalContract || !isRepresentative) {
       setCheckoutError('Chỉ người đại diện hợp đồng đang thuê được yêu cầu trả toàn bộ phòng.');
+      return;
+    }
+    if (hasPendingCheckoutRequest) {
+      setCheckoutError('Bạn đã gửi đơn trả phòng đang chờ xử lý. Mỗi hợp đồng chỉ được nộp 1 đơn.');
       return;
     }
     if (hasUnpaidBillsForCheckout) {
@@ -351,6 +381,32 @@ try {
     return invoices.find((inv) => inv.room === myRoomNumber && (!inv.houseCode || inv.houseCode === currentRoomObj?.houseCode)) || null;
   }, [invoices, myRoomNumber, currentRoomObj, isContractPending]);
 
+  const leaveDialog = (
+    <LeaveRoomModal
+      agreedForfeitLeave={agreedForfeitLeave}
+      handleSendLeave={handleSendLeave}
+      hasUnpaidBillsForLeave={hasUnpaidBillsForLeave}
+      isRepresentative={isRepresentative}
+      leaveError={leaveError}
+      leaveModal={leaveModal}
+      leaveSubmitting={leaveSubmitting}
+      leaveReason={leaveReason}
+      leaveSuccess={leaveSuccess}
+      myRoomNumber={myRoomNumber}
+      otherRoommates={otherRoommates}
+      payInvoice={payInvoice}
+      selectedSuccessor={selectedSuccessor}
+      setAgreedForfeitLeave={setAgreedForfeitLeave}
+      setLeaveModal={setLeaveModal}
+      setLeaveReason={setLeaveReason}
+      setLeaveSuccess={setLeaveSuccess}
+      setPaySuccessToast={setPaySuccessToast}
+      setSelectedSuccessor={setSelectedSuccessor}
+      totalUnpaidForLeave={totalUnpaidForLeave}
+      unpaidInvoicesForLeave={unpaidInvoicesForLeave}
+    />
+  );
+
   // =========================================================================
   // 1A. GIAO DIỆN BẮT BUỘC: NỘP TIỀN CỌC & KÝ HỢP ĐỒNG ĐIỆN TỬ (ONBOARDING GATE)
   // =========================================================================
@@ -364,50 +420,29 @@ try {
   }
 
   if (!myRoomNumber) {
+    const myRequestHistory = tenantRoomRequests(roomRequests, myTenant?.id);
     return (
       <div className="space-y-6 page-enter">
-        {myPendingRentalRequest && <section className="bento-card p-5 border border-amber-200 space-y-3">
-          <h2 className="font-bold text-slate-900">{myPendingRentalRequest.status === 'HOLDING' ? 'Phòng đang đặt cọc' : 'Yêu cầu thuê phòng đang chờ duyệt'}</h2>
-          <HoldDepositDetails request={myPendingRentalRequest} />
-          <p className="text-xs text-slate-600">Liên hệ quản lý cơ sở nếu cần hủy đặt cọc hoặc đối soát khoản đã nộp.</p>
-          <Link to="/rooms" className="inline-block text-xs font-bold text-purple-700">Xem đơn đặt cọc và lịch sử</Link>
-        </section>}
-
-        <div className="bento-card-dark relative overflow-hidden p-6 sm:p-8 rounded-3xl border border-indigo-500/30 shadow-2xl text-white">
-          <div className="absolute -right-16 -top-16 w-80 h-80 bg-indigo-500/25 rounded-full blur-3xl pointer-events-none animate-float-slow" />
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/30 text-indigo-200 text-xs font-bold backdrop-blur-md border border-indigo-400/30">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span>Chào Mừng Cư Dân Mới</span>
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white drop-shadow-sm">
-                Xin chào, {user?.fullName || 'Quý khách'}!
-              </h1>
-              <p className="text-indigo-100 text-xs sm:text-sm max-w-xl leading-relaxed">
-                Tài khoản của bạn đã được khởi tạo thành công trên hệ thống. Hiện tại chưa có hợp đồng phòng nào liên kết trực tiếp với tài khoản này.
-              </p>
-            </div>
-            <Link
-              to="/rooms"
-              className="btn-press btn-shimmer inline-flex items-center justify-center gap-2 px-6 py-3 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white text-xs sm:text-sm font-bold rounded-2xl shadow-lg shadow-indigo-500/25 transition-all shrink-0 cursor-pointer"
-            >
-              <Home className="w-4 h-4" />
-              <span>Khám Phá Phòng Trống</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
+        {leaveSuccess && leaveDialog}
 
         <div className="bento-card p-6 space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-100 flex-wrap">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-indigo-600" />
               <span>Hồ Sơ Định Danh Cư Dân</span>
             </h3>
-            <span className="status-pill status-pill-indigo">
-              Khách Tiềm Năng
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowRequestHistoryModal(true)}
+                className="px-3 py-1 rounded-full text-xs font-bold bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 transition-colors cursor-pointer"
+              >
+                Lịch sử yêu cầu ({myRequestHistory.length})
+              </button>
+              <span className="status-pill status-pill-indigo">
+                Khách Tiềm Năng
+              </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -429,6 +464,32 @@ try {
             </div>
           </div>
         </div>
+
+        {myPendingRentalRequest && (
+          <section className="bento-card p-5 border border-amber-200 space-y-3">
+            <h2 className="font-bold text-slate-900">
+              {myPendingRentalRequest.status === 'HOLDING' ? 'Phòng đang đặt cọc' : 'Yêu cầu thuê phòng đang chờ duyệt'}
+            </h2>
+            <HoldDepositDetails request={myPendingRentalRequest} />
+            <p className="text-xs text-slate-600">Liên hệ quản lý cơ sở nếu cần hủy đặt cọc hoặc đối soát khoản đã nộp.</p>
+            <button
+              type="button"
+              onClick={() => setShowRequestHistoryModal(true)}
+              className="inline-block text-xs font-bold text-purple-700 hover:text-purple-800 hover:underline cursor-pointer"
+            >
+              Xem đơn đặt cọc và lịch sử
+            </button>
+          </section>
+        )}
+
+        <TenantRequestHistoryModal
+          isOpen={showRequestHistoryModal}
+          onClose={() => setShowRequestHistoryModal(false)}
+          requests={myRequestHistory}
+          tenantId={myTenant?.id}
+          onUpdateRequest={updateTenantRoomRequest}
+          onDeleteRequest={deleteTenantRoomRequest}
+        />
       </div>
     );
   }
@@ -479,14 +540,14 @@ try {
                 <button
                   type="button"
                   onClick={async () => {
-try {
+                    try {
 
-                    if (voteRoommateRequest) {
-                      await voteRoommateRequest(req.id, user?.fullName, false);
-                    }
+                      if (voteRoommateRequest) {
+                        await voteRoommateRequest(req.id, user?.fullName, false);
+                      }
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
+                    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+                  }}
                   className="px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-bold rounded-xl text-xs transition-colors btn-press-ghost cursor-pointer"
                 >
                   ❌ Từ Chối
@@ -494,14 +555,14 @@ try {
                 <button
                   type="button"
                   onClick={async () => {
-try {
+                    try {
 
-                    if (voteRoommateRequest) {
-                      await voteRoommateRequest(req.id, user?.fullName, true);
-                    }
+                      if (voteRoommateRequest) {
+                        await voteRoommateRequest(req.id, user?.fullName, true);
+                      }
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
+                    } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+                  }}
                   className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-emerald-600/20 btn-press cursor-pointer flex items-center gap-1.5"
                 >
                   <span>✅ Đồng Ý</span>
@@ -545,12 +606,7 @@ try {
             </Link>
             <button
               type="button"
-              onClick={() => {
-                setLeaveModal(myRoomNumber);
-                setAgreedForfeitLeave(false);
-                setLeaveReason('');
-                setLeaveSuccess(false);
-              }}
+              onClick={() => openLeave(myRoomNumber)}
               className="btn-press px-4 py-2.5 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold rounded-2xl text-xs border border-amber-200/80 transition-all flex items-center gap-2 cursor-pointer shadow-xs"
               title="Cá nhân dọn ra ngoài, không bắt buộc bạn cùng phòng phải trả theo"
             >
@@ -561,28 +617,33 @@ try {
             {isRepresentative && (
               <button
                 type="button"
-                disabled={hasUnpaidBillsForCheckout}
+                disabled={hasUnpaidBillsForCheckout || hasPendingCheckoutRequest}
                 onClick={() => {
-                  if (hasUnpaidBillsForCheckout) return;
+                  if (hasUnpaidBillsForCheckout || hasPendingCheckoutRequest) return;
                   setCheckoutModal(myRoomNumber);
                   setAgreedForfeitDeposit(false);
                   setCheckoutReason('');
                   setCheckoutSuccess(false);
                 }}
-                className={`btn-press px-4 py-2.5 font-bold rounded-2xl text-xs border transition-all flex items-center gap-2 shadow-xs ${
-                  hasUnpaidBillsForCheckout
-                    ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
-                    : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200/80 cursor-pointer'
-                }`}
+                className={`btn-press px-4 py-2.5 font-bold rounded-2xl text-xs border transition-all flex items-center gap-2 shadow-xs ${hasUnpaidBillsForCheckout || hasPendingCheckoutRequest
+                  ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
+                  : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200/80 cursor-pointer'
+                  }`}
                 title={
-                  hasUnpaidBillsForCheckout
-                    ? 'Nút trả phòng đang bị mờ do phòng còn hóa đơn chưa thanh toán. Vui lòng thanh toán hết tiền phòng/điện nước để mở khóa!'
-                    : 'Báo trả toàn bộ phòng & Quyết toán hoàn cọc (Chỉ Người đại diện ký HĐ mới có quyền)'
+                  hasPendingCheckoutRequest
+                    ? 'Bạn đã nộp đơn trả phòng đang chờ xử lý. Mỗi hợp đồng chỉ được nộp 1 đơn.'
+                    : hasUnpaidBillsForCheckout
+                      ? 'Nút trả phòng đang bị mờ do phòng còn hóa đơn chưa thanh toán. Vui lòng thanh toán hết tiền phòng/điện nước để mở khóa!'
+                      : 'Báo trả toàn bộ phòng & Quyết toán hoàn cọc (Chỉ Người đại diện ký HĐ mới có quyền)'
                 }
               >
                 <LogOut className="w-4 h-4 text-rose-600" />
-                <span>Trả Toàn Bộ Phòng (HĐ)</span>
-                {hasUnpaidBillsForCheckout && (
+                <span>{hasPendingCheckoutRequest ? 'Đã Nộp Đơn Trả Phòng' : 'Trả Toàn Bộ Phòng (HĐ)'}</span>
+                {hasPendingCheckoutRequest ? (
+                  <span className="text-[10px] bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded-md font-extrabold">
+                    Đang chờ duyệt
+                  </span>
+                ) : hasUnpaidBillsForCheckout && (
                   <span className="text-[10px] bg-rose-200 text-rose-800 px-1.5 py-0.5 rounded-md font-extrabold">
                     Khóa do còn nợ
                   </span>
@@ -906,12 +967,12 @@ try {
         onClose={() => setShowContractModal(false)}
         contract={myActiveContract}
         onSignSuccess={async (contractId) => {
-try {
+          try {
 
-          await signContractElectronically(contractId);
+            await signContractElectronically(contractId);
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
+          } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+        }}
       />
 
       {/* Modal Gửi CCCD Xin Ở Ghép Cho Chủ Trọ Duyệt (UC-T07) */}
@@ -927,66 +988,45 @@ try {
         isOpen={!!payingInvoice}
         onClose={() => setPayingInvoice(null)}
         onSuccess={async (paidInv, payMethod) => {
-try {
+          try {
 
-          const methodLabel = payMethod === 'VNPAY' ? 'Cổng VNPay' : (payMethod === 'MOMO' ? 'Ví MoMo' : 'SePay VietQR');
-          await payInvoice(payingInvoice.id, methodLabel);
-          setPayingInvoice(null);
-          setPaySuccessToast(`Đã thanh toán thành công qua ${methodLabel} cho hóa đơn ${payingInvoice.code}!`);
-          setTimeout(() => setPaySuccessToast(null), 6000);
+            const methodLabel = payMethod === 'VNPAY' ? 'Cổng VNPay' : (payMethod === 'MOMO' ? 'Ví MoMo' : 'SePay VietQR');
+            await payInvoice(payingInvoice.id, methodLabel);
+            setPayingInvoice(null);
+            setPaySuccessToast(`Đã thanh toán thành công qua ${methodLabel} cho hóa đơn ${payingInvoice.code}!`);
+            setTimeout(() => setPaySuccessToast(null), 6000);
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
+          } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+        }}
         invoice={payingInvoice || undefined}
       />
 
-      {/* Modal Rời Phòng Cá Nhân (Dọn ra ngoài) */}
-      <LeaveRoomModal
-          agreedForfeitLeave={agreedForfeitLeave}
-          handleSendLeave={handleSendLeave}
-          hasUnpaidBillsForLeave={hasUnpaidBillsForLeave}
-          isRepresentative={isRepresentative}
-          leaveModal={leaveModal}
-          leaveReason={leaveReason}
-          leaveSuccess={leaveSuccess}
-          myRoomNumber={myRoomNumber}
-          otherRoommates={otherRoommates}
-          payInvoice={payInvoice}
-          selectedSuccessor={selectedSuccessor}
-          setAgreedForfeitLeave={setAgreedForfeitLeave}
-          setLeaveModal={setLeaveModal}
-          setLeaveReason={setLeaveReason}
-          setLeaveSuccess={setLeaveSuccess}
-          setPaySuccessToast={setPaySuccessToast}
-          setSelectedSuccessor={setSelectedSuccessor}
-          totalUnpaidForLeave={totalUnpaidForLeave}
-          unpaidInvoicesForLeave={unpaidInvoicesForLeave}
-        />
+      {leaveDialog}
 
       {/* Modal Trả Toàn Bộ Phòng (HĐ) - Đại diện ký hợp đồng */}
       <CheckoutRequestModal
-          agreedForfeitDeposit={agreedForfeitDeposit}
-          checkoutError={checkoutError}
-          checkoutModal={checkoutModal}
-          checkoutReason={checkoutReason}
-          checkoutSubmitting={checkoutSubmitting}
-          checkoutSuccess={checkoutSuccess}
-          currentTenant={currentTenant}
-          handleSendCheckout={handleSendCheckout}
-          isCheckoutRoomMulti={isCheckoutRoomMulti}
-          isContractExpired={isContractExpired}
-          refundAccountName={refundAccountName}
-          refundAccountNumber={refundAccountNumber}
-          refundBank={refundBank}
-          selectedCheckoutRoomObj={selectedCheckoutRoomObj}
-          setAgreedForfeitDeposit={setAgreedForfeitDeposit}
-          setCheckoutModal={setCheckoutModal}
-          setCheckoutReason={setCheckoutReason}
-          setCheckoutSuccess={setCheckoutSuccess}
-          setRefundAccountName={setRefundAccountName}
-          setRefundAccountNumber={setRefundAccountNumber}
-          setRefundBank={setRefundBank}
-        />
+        agreedForfeitDeposit={agreedForfeitDeposit}
+        checkoutError={checkoutError}
+        checkoutModal={checkoutModal}
+        checkoutReason={checkoutReason}
+        checkoutSubmitting={checkoutSubmitting}
+        checkoutSuccess={checkoutSuccess}
+        currentTenant={currentTenant}
+        handleSendCheckout={handleSendCheckout}
+        isCheckoutRoomMulti={isCheckoutRoomMulti}
+        isContractExpired={isContractExpired}
+        refundAccountName={refundAccountName}
+        refundAccountNumber={refundAccountNumber}
+        refundBank={refundBank}
+        selectedCheckoutRoomObj={selectedCheckoutRoomObj}
+        setAgreedForfeitDeposit={setAgreedForfeitDeposit}
+        setCheckoutModal={setCheckoutModal}
+        setCheckoutReason={setCheckoutReason}
+        setCheckoutSuccess={setCheckoutSuccess}
+        setRefundAccountName={setRefundAccountName}
+        setRefundAccountNumber={setRefundAccountNumber}
+        setRefundBank={setRefundBank}
+      />
     </div>
   );
 }

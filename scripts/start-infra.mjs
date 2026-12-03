@@ -1,19 +1,30 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const composeFile = path.join(root, 'docker-compose.infra.yml');
+const backendEnvFile = path.join(root, 'backend', '.env');
+const rootEnvFile = path.join(root, '.env');
 const services = [
   // Preserve the existing standalone database and its volume when present.
   { service: 'mysql', port: '3306/tcp', names: ['rental_property_management', 'rental-mysql'], image: /(?:^|\/)mysql(?::|@|$)/, probe: ['mysqladmin', 'ping', '-h', '127.0.0.1', '--silent'] },
   { service: 'rabbitmq', port: '5672/tcp', names: ['rental-rabbitmq'], image: /(?:^|\/)rabbitmq(?::|@|$)/, probe: ['rabbitmq-diagnostics', '-q', 'ping'] },
 ];
 
+function resolveEnvFile() {
+  if (existsSync(backendEnvFile)) return backendEnvFile;
+  if (existsSync(rootEnvFile)) return rootEnvFile;
+  return null;
+}
+
 function configuredEndpoints() {
   let text = '';
-  try { text = readFileSync(path.join(root, '.env'), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  const envFile = resolveEnvFile();
+  if (envFile) {
+    try { text = readFileSync(envFile, 'utf8'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
   const value = (key, fallback) => {
     if (process.env[key]) return process.env[key];
     const raw = text.match(new RegExp(`^(?:export\\s+)?${key}\\s*=\\s*(.*?)\\s*$`, 'm'))?.[1];
@@ -77,10 +88,14 @@ export async function ensureInfrastructure({
         if (matchesEndpoint(found, config, endpoints[config.service])) { name = candidate; container = found; break; }
       }
     }
-    if (!container && existing) throw new Error(`Container ${config.service} hien co khong map dung cong ${endpoints[config.service].port} cua backend. Kiem tra MYSQL_PORT/RABBITMQ_PORT trong .env; khong tu tao lai database.`);
+    if (!container && existing) throw new Error(`Container ${config.service} hien co khong map dung cong ${endpoints[config.service].port} cua backend. Kiem tra MYSQL_PORT/RABBITMQ_PORT trong backend/.env; khong tu tao lai database.`);
     if (!container) {
       log(`==> Tao va bat ${config.service} bang Docker Compose...`);
-      const result = docker(['compose', '-f', composeFile, 'up', '-d', '--no-deps', '--no-recreate', config.service], { output: true });
+      const envFile = resolveEnvFile();
+      const composeArgs = envFile
+        ? ['compose', '--env-file', envFile, '-f', composeFile, 'up', '-d', '--no-deps', '--no-recreate', config.service]
+        : ['compose', '-f', composeFile, 'up', '-d', '--no-deps', '--no-recreate', config.service];
+      const result = docker(composeArgs, { output: true });
       if (result.status !== 0) throw new Error(`Khong khoi dong duoc ${config.service}. Kiem tra Docker va xung dot cong. ${result.stderr || ''}`);
       name = config.names.at(-1);
       container = inspect(name);

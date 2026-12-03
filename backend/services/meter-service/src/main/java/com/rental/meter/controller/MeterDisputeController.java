@@ -52,6 +52,12 @@ public class MeterDisputeController {
         if (req.roomId() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "roomId is required");
         }
+        if (!"ELECTRICITY".equals(req.meterType()) && !"WATER".equals(req.meterType())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn loại khiếu nại Điện hoặc Nước");
+        }
+        if (req.reportedReading() == null || req.reportedReading().signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Chỉ số phản ánh phải từ 0 trở lên");
+        }
         MeterDispute saved = meterDisputeRepository.save(MeterDispute.builder()
                 .roomId(req.roomId())
                 .tenantId(req.tenantId())

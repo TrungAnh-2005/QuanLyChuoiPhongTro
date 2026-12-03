@@ -147,7 +147,8 @@ class ReservationWorkflowTest {
 
     ContractWorkflowController controller() {
         return new ContractWorkflowController(contracts, mock(MoveOutSettlementRepository.class), requests,
-                mock(RoomRequestVoteRepository.class), contractService, rooms, tenants, reservations, transactions);
+                mock(RoomRequestVoteRepository.class), contractService, rooms, tenants,
+                mock(com.rental.contract.client.BillingClient.class), reservations, transactions);
     }
 
     @Test

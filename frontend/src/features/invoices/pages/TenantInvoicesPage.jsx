@@ -1,172 +1,62 @@
-import { useState, useMemo } from 'react';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Receipt,
   CreditCard,
   Search,
   CheckCircle,
-  AlertTriangle
+  AlertTriangle,
+  FileText,
+  Printer,
+  ShieldCheck,
 } from 'lucide-react';
+import { useTenantResidency } from '../../tenants/useTenantResidency';
 import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
-import PaymentModal from '../../payments/components/PaymentModal';
-import Modal from '../../../shared/ui/Modal';
+import PaymentModal from '../../../components/payments/PaymentModal';
+import TenantWallet from '../../../components/payments/TenantWallet';
+import Modal from '../../../components/shared/Modal';
+import { filterTenantInvoices, isInvoicePayable, selectTenantInvoices } from '../tenant-invoices.js';
+
+const statusLabels = {
+  PENDING_METER: 'Chờ chốt điện nước',
+  UNPAID: 'Chưa thanh toán',
+  PARTIAL: 'Đã thanh toán một phần',
+  PAID: 'Đã thanh toán',
+  OVERDUE: 'Quá hạn',
+  CANCELLED: 'Đã hủy',
+};
 
 export default function UserInvoicesPage() {
-  const { user, tenantRooms } = useAuth();
-  const { invoices = [], allInvoices = [], payInvoice, tenants = [] } = useData();
-  const sourceInvoices = useMemo(() => {
-    return allInvoices && allInvoices.length > 0 ? allInvoices : invoices;
-  }, [allInvoices, invoices]);
-
-  const [searchParams] = useSearchParams();
-  const initialType = searchParams.get('type') === 'DEPOSIT' ? 'DEPOSIT' : 'ALL';
-  const [invoiceType, setInvoiceType] = useState(initialType); // 'ALL' | 'MONTHLY' | 'DEPOSIT'
+  const { user, testMode } = useAuth();
+  const { currentTenant } = useTenantResidency();
+  const walletTenantId = currentTenant?.id ?? user?.tenantId ?? user?.id;
+  const { invoices = [], allInvoices, contracts = [], refreshData } = useData();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedType = searchParams.get('type');
+  const invoiceType = ['MONTHLY', 'DEPOSIT'].includes(requestedType) ? requestedType : 'ALL';
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState(null);
   const [paymentModalInvoice, setPaymentModalInvoice] = useState(null);
-
-  const currentTenant = useMemo(() => {
-    if (!user) return null;
-    const userName = (user.fullName || '').toLowerCase();
-    return (tenants || []).find((t) => {
-      const tName = (t.fullName || '').toLowerCase();
-      return userName.includes(tName) || tName.includes(userName.split(' ')[0]);
-    });
-  }, [user, tenants]);
-
-  const isTenantNew = user?.username === 'tenant_new' || user?.fullName?.includes('Nam');
-  const userRoom = !isTenantNew
-    ? (user?.room !== undefined && user?.room !== null
-        ? user.room
-        : (tenantRooms?.[user?.username] || tenantRooms?.[user?.fullName] || null))
-    : null;
-
-  const myRentedRooms = useMemo(() => {
-    if (isTenantNew) return [];
-    if (currentTenant?.rooms && currentTenant.rooms.length > 0) {
-      return currentTenant.rooms;
-    }
-    if (currentTenant?.room) return [currentTenant.room];
-    if (userRoom) return [userRoom];
-    return [];
-  }, [isTenantNew, currentTenant, userRoom]);
-
-  // Hợp đồng liên quan để sinh Hóa đơn tiền cọc
-  const myContracts = useMemo(() => {
-    if (isTenantNew) return [];
-    return (contracts || []).filter((c) => {
-      const matchRoom = myRentedRooms.some(r => String(r).replace(/^P\.?/i, '') === String(c.roomNumber).replace(/^P\.?/i, ''));
-      const matchTenant = (user?.fullName && c.tenantName && c.tenantName.toLowerCase().includes(user.fullName.toLowerCase())) ||
-                          (user?.username && c.tenantUsername === user.username) ||
-                          (user?.phone && c.tenantPhone && c.tenantPhone.replace(/\D/g, '') === user.phone.replace(/\D/g, ''));
-      return matchRoom || matchTenant;
-    });
-  }, [contracts, myRentedRooms, user, isTenantNew]);
-
-  // Danh sách Hóa đơn tổng hợp (Hàng tháng + Hóa đơn tiền cọc)
-  const combinedInvoices = useMemo(() => {
-    const list = (invoices || [])
-      .filter((inv) => {
-        const matchesRoom =
-          myRentedRooms.includes(inv.room) ||
-          (user?.fullName && inv.tenant && inv.tenant.toLowerCase().includes(user.fullName.toLowerCase())) ||
-          (user?.phone && inv.phone && inv.phone.replace(/\D/g, '') === user.phone.replace(/\D/g, ''));
-        return matchesRoom;
-      })
-      .map((inv) => ({
-        ...inv,
-        invoiceType: 'MONTHLY'
-      }));
-
-    // Bổ sung Hóa đơn tiền cọc từ contracts
-    myContracts.forEach((c) => {
-      const depCode = c.depositInvoiceCode || `HD-COC-${String(c.roomNumber || 'P101').replace(/^P\.?/i, '')}`;
-      const isPaid = !!c.depositPaid;
-      list.push({
-        id: `deposit-${c.id || c.contractCode}`,
-        code: depCode,
-        room: c.roomNumber || 'P.101',
-        house: c.houseName || 'Cơ sở hiện tại',
-        tenant: c.tenantName || user?.fullName || 'Khách thuê',
-        month: 'Ký quỹ Hợp đồng',
-        roomFee: 0,
-        electricFee: 0,
-        waterFee: 0,
-        serviceFee: 0,
-        depositAmount: c.depositAmount || c.deposit || 3500000,
-        total: c.depositAmount || c.deposit || 3500000,
-        status: isPaid ? 'PAID' : 'UNPAID',
-        paidAt: c.depositPaidAt || (isPaid ? 'Đã thu khi ký HĐ' : null),
-        paidMethod: c.depositPaymentMethod || 'VIETQR',
-        invoiceType: 'DEPOSIT',
-        contractCode: c.contractCode,
-        contractId: c.id
-      });
-    });
-
-    return list;
-  }, [invoices, myRentedRooms, user, myContracts]);
-
-  const displayedInvoices = useMemo(() => {
-    return sourceInvoices.filter((inv) => {
-      const matchesRoom =
-        (inv.room && myRentedRooms.includes(inv.room)) ||
-        (inv.tenantId && currentTenant?.id && inv.tenantId === currentTenant.id) ||
-        (user?.fullName && inv.tenant && inv.tenant.toLowerCase().includes(user.fullName.toLowerCase())) ||
-        (user?.phone && inv.phone && inv.phone.replace(/\D/g, '') === user.phone.replace(/\D/g, ''));
-
-      if (!matchesRoom) return false;
-
-      // Lọc theo trạng thái
-      if (filterStatus === 'UNPAID') {
-        if (inv.status !== 'UNPAID' && inv.status !== 'OVERDUE') return false;
-      } else if (filterStatus === 'PAID') {
-        if (inv.status !== 'PAID') return false;
-      }
-
-      if (searchTerm) {
-        const q = searchTerm.toLowerCase();
-        return (
-          (inv.code && inv.code.toLowerCase().includes(q)) ||
-          (String(inv.id).toLowerCase().includes(q)) ||
-          (inv.room && inv.room.toLowerCase().includes(q)) ||
-          (inv.month && inv.month.toLowerCase().includes(q))
-        );
-      }
-
-      return true;
-    });
-  }, [sourceInvoices, myRentedRooms, currentTenant, user, filterStatus, searchTerm]);
-
-  const unpaidTotal = useMemo(() => {
-    return sourceInvoices
-      .filter((inv) => {
-        const matchesRoom =
-          (inv.room && myRentedRooms.includes(inv.room)) ||
-          (inv.tenantId && currentTenant?.id && inv.tenantId === currentTenant.id) ||
-          (user?.fullName && inv.tenant && inv.tenant.toLowerCase().includes(user.fullName.toLowerCase()));
-        return matchesRoom && (inv.status === 'UNPAID' || inv.status === 'OVERDUE');
-      })
-      .reduce((sum, inv) => sum + (Number(inv.total ?? inv.totalAmount) || 0), 0);
-  }, [sourceInvoices, myRentedRooms, currentTenant, user]);
-
-  const [payingId, setPayingId] = useState(null);
   const [successToast, setSuccessToast] = useState(null);
 
-  const handlePaymentSuccess = async (invoiceId) => {
-    try {
-      setPayingId(invoiceId);
-      await payInvoice(invoiceId, 'CASH');
-      setPaymentModalInvoice(null);
-      setSuccessToast('Thanh toán hóa đơn thành công!');
-      setTimeout(() => setSuccessToast(null), 3500);
-    } catch (error) {
-      window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message }));
-      return { success: false, error: error.message };
-    } finally {
-      setPayingId(null);
-    }
+  const combinedInvoices = selectTenantInvoices(allInvoices ?? invoices, contracts, currentTenant);
+  const displayedInvoices = filterTenantInvoices(combinedInvoices, invoiceType, filterStatus, searchTerm);
+  const unpaidTotal = combinedInvoices.filter(isInvoicePayable)
+    .reduce((sum, invoice) => sum + Number(invoice.total ?? invoice.totalAmount ?? 0), 0);
+
+  const setInvoiceType = type => {
+    const params = new URLSearchParams(searchParams);
+    if (type === 'ALL') params.delete('type');
+    else params.set('type', type);
+    setSearchParams(params, { replace: true });
+  };
+
+  const handlePaymentSuccess = async invoice => {
+    await refreshData();
+    setPaymentModalInvoice(null);
+    setSuccessToast(`Đã xác minh giao dịch cho hóa đơn ${invoice.code}.`);
   };
 
   return (
@@ -199,6 +89,8 @@ export default function UserInvoicesPage() {
           </div>
         )}
       </div>
+
+      <TenantWallet key={testMode ? walletTenantId : user?.id} tenantId={walletTenantId} testMode={testMode} />
 
       {/* Tabs Phân Loại Hóa Đơn */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
@@ -299,7 +191,7 @@ export default function UserInvoicesPage() {
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                       : 'bg-rose-50 text-rose-700 border border-rose-200'
                   }`}>
-                    {inv.status === 'PAID' ? '✓ Đã thanh toán' : 'Chưa thanh toán'}
+                    {statusLabels[inv.status] || inv.status}
                   </span>
                 </div>
 
@@ -327,14 +219,13 @@ export default function UserInvoicesPage() {
                     <span>{inv.invoiceType === 'DEPOSIT' ? 'Xem Biên Lai Cọc' : 'Chi tiết'}</span>
                   </button>
 
-                  {inv.status !== 'PAID' && (
+                  {isInvoicePayable(inv) && (
                     <button
-                      onClick={() => handlePaymentSuccess(inv.id)}
-                      disabled={payingId === inv.id}
+                      onClick={() => setPaymentModalInvoice(inv)}
                       className="px-4 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all btn-press cursor-pointer flex items-center gap-1.5"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
-                      <span>{payingId === inv.id ? 'Đang thanh toán…' : 'Thanh toán ngay'}</span>
+                      <span>Thanh toán ngay</span>
                     </button>
                   )}
                 </div>
@@ -369,7 +260,7 @@ export default function UserInvoicesPage() {
                   ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                   : 'bg-rose-50 text-rose-700 border border-rose-200'
               }`}>
-                {selectedInvoice.status === 'PAID' ? 'Đã Thanh Toán' : 'Chưa Thanh Toán'}
+                {statusLabels[selectedInvoice.status] || selectedInvoice.status}
               </span>
             </div>
 
@@ -460,7 +351,7 @@ export default function UserInvoicesPage() {
                 <Printer className="w-3.5 h-3.5" />
                 <span>In Phiếu Thu</span>
               </button>
-              {selectedInvoice.status !== 'PAID' && (
+              {isInvoicePayable(selectedInvoice) && (
                 <button
                   type="button"
                   onClick={() => {

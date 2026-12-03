@@ -46,6 +46,7 @@ public class MeterServiceImpl implements MeterService {
                 .orElseGet(() -> meterRepository.save(Meter.builder()
                         .roomId(request.getRoomId())
                         .meterType(request.getMeterType())
+                        .serialNumber(request.getMeterType().name() + "-" + request.getRoomId())
                         .build()));
 
         Optional<MeterReading> latestReadingOpt = readingRepository.findFirstByRoomIdAndMeterTypeOrderByReadingDateDesc(

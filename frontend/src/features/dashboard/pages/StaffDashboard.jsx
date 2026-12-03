@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { filterManagedProperties } from '../../properties/property.rules.js';
 import { Link } from 'react-router-dom';
 import {
   Home,
@@ -61,10 +62,10 @@ const CustomChartTooltip = ({ active, payload, label }) => {
 };
 
 export default function StaffDashboard() {
-  const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
+  const { boardingHouses: apiBoardingHouses = [] } = useData() || {};
 
   const { user } = useAuth();
-  const { invoices = [], tickets = [], rooms = [], tenants = [], revenueReport } = useData();
+  const { invoices = [], tickets = [], rooms = [], tenants = [], roomRequests = [], revenueReport } = useData();
 
   const staffManageableHouses = useMemo(() => {
     try {
@@ -72,16 +73,10 @@ export default function StaffDashboard() {
       const dynamicHouses = saved ? JSON.parse(saved) : [];
       const u = (user?.username || '').toLowerCase();
       const isZeroSandbox = true;
-      return dynamicHouses.filter((h) => { if(user?.isTestMode) return true;
+      return dynamicHouses.filter((h) => {
+        if (user?.isTestMode) return true;
         const created = (h.createdBy || '').toLowerCase();
         const manager = (h.managerUsername || '').toLowerCase();
-        const code = (h.code || '').toUpperCase();
-        if (u === 'staff2') {
-          if (created === 'staff' || created === 'staff1' || manager === 'staff' || manager === 'staff1' || code.startsWith('S1-') || code === 'CS-01') return false;
-        }
-        if (u === 'staff' || u === 'staff1') {
-          if (created === 'staff2' || manager === 'staff2' || code.startsWith('S2-') || code === 'CS-02') return false;
-        }
         if (created && created === u) return true;
         if (manager && manager === u) return true;
         if (user?.houseCode && h.code === user.houseCode) return true;
@@ -94,7 +89,7 @@ export default function StaffDashboard() {
     } catch {
       return [];
     }
-  }, [user,apiBoardingHouses]);
+  }, [user, apiBoardingHouses]);
 
   const staffHouseCodes = useMemo(() => staffManageableHouses.map((h) => h.code), [staffManageableHouses]);
 
@@ -159,7 +154,7 @@ export default function StaffDashboard() {
     ? staffActiveTenants.length
     : (staffActiveTenants.length || (scopedRooms.some((r) => r.status === 'OCCUPIED') ? occupiedCount : 0));
 
-  const staffChartRevenueData = (revenueReport?.monthlyData || []).map(m=>({month:m.monthLabel || `T${m.month}`,revenue:Number(m.revenue),target:0}));
+  const staffChartRevenueData = (revenueReport?.monthlyData || []).map(m => ({ month: m.monthLabel || `T${m.month}`, revenue: Number(m.revenue), target: 0 }));
 
   const staffCheckoutRequests = useMemo(() => {
     return (roomRequests || []).filter((r) => {
@@ -169,11 +164,27 @@ export default function StaffDashboard() {
     });
   }, [roomRequests, rooms, staffHouseCodes]);
 
-  const readyCheckoutRequests = staffCheckoutRequests.filter(
-    (r) => r.status === 'ROOMMATES_APPROVED' || r.status === 'PENDING'
+  const dedupeCheckoutRequests = (list) => {
+    const seen = new Set();
+    return list.filter((r) => {
+      const key = r.contractId != null
+        ? `contract:${r.contractId}`
+        : `room:${r.targetRoomId || r.targetRoom || r.currentRoom || r.id}:tenant:${r.tenantId || r.tenant || ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+
+  const readyCheckoutRequests = dedupeCheckoutRequests(
+    staffCheckoutRequests.filter(
+      (r) => r.status === 'ROOMMATES_APPROVED' || r.status === 'PENDING'
+    )
   );
-  const votingCheckoutRequests = staffCheckoutRequests.filter(
-    (r) => r.status === 'WAITING_ROOMMATES'
+  const votingCheckoutRequests = dedupeCheckoutRequests(
+    staffCheckoutRequests.filter(
+      (r) => r.status === 'WAITING_ROOMMATES'
+    )
   );
 
   const openTicketsCount = tickets.filter((t) => {
@@ -559,9 +570,8 @@ export default function StaffDashboard() {
                 <Wrench className="w-4 h-4 text-indigo-600 shrink-0 group-hover:rotate-12 transition-transform" />
                 <span className="text-indigo-900 font-semibold group-hover:underline">Yêu cầu bảo trì đang mở</span>
               </div>
-              <span className={`font-bold px-2 py-0.5 rounded-lg font-mono ${
-                openTicketsCount > 0 ? 'text-indigo-800 bg-indigo-100' : 'text-slate-600 bg-slate-100'
-              }`}>
+              <span className={`font-bold px-2 py-0.5 rounded-lg font-mono ${openTicketsCount > 0 ? 'text-indigo-800 bg-indigo-100' : 'text-slate-600 bg-slate-100'
+                }`}>
                 {openTicketsCount} sự cố
               </span>
             </Link>
@@ -574,9 +584,8 @@ export default function StaffDashboard() {
                 <LogOut className="w-4 h-4 text-purple-600 shrink-0 group-hover:rotate-12 transition-transform" />
                 <span className="text-purple-900 font-semibold group-hover:underline">Đơn trả phòng chờ nghiệm thu</span>
               </div>
-              <span className={`font-bold px-2 py-0.5 rounded-lg font-mono ${
-                readyCheckoutRequests.length > 0 ? 'text-purple-800 bg-purple-200' : 'text-slate-600 bg-slate-100'
-              }`}>
+              <span className={`font-bold px-2 py-0.5 rounded-lg font-mono ${readyCheckoutRequests.length > 0 ? 'text-purple-800 bg-purple-200' : 'text-slate-600 bg-slate-100'
+                }`}>
                 {readyCheckoutRequests.length} phòng
               </span>
             </Link>
