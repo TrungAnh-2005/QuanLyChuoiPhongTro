@@ -122,12 +122,16 @@ export default function UserMetersPage() {
       recorded: true,
       paid: false
     };
-<<<<<<< HEAD
-=======
 
->>>>>>> d6936caeceb048f23ab8f83d23bea8e01699052e
     const currentYear = 2026;
     const currentMonthNum = parseInt((billingMonth || '2026-09').split('-')[1], 10) || 9;
+    let startMonthNum = currentMonthNum;
+    if (joinDateStr && joinDateStr.includes('/')) {
+      const parts = joinDateStr.split('/');
+      if (parts.length >= 3) {
+        startMonthNum = parseInt(parts[1], 10) || currentMonthNum;
+      }
+    }
 
     const monthsList = [];
     const minMonth = Math.min(Math.max(1, startMonthNum), currentMonthNum);

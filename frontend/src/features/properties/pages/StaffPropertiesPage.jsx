@@ -389,7 +389,7 @@ export default function BoardingHousesPage() {
     setEditHouseForm({
       name: house.name,
       street: parsedAddress.street,
-      district: parsedAddress.district,
+      district: house.district || parsedAddress.district,
       addressDetail: parsedAddress.detail,
       address: house.address,
       manager: house.manager,
@@ -532,6 +532,7 @@ try {
       code: newCode,
       name: cleanName,
       address: cleanAddress,
+      district: (newHouse.district || '').trim() || undefined,
       managerName: assignedManager,
       managerPhone: assignedPhone,
       totalFloors: Number(newHouse.floors),
@@ -557,12 +558,8 @@ try {
       createdAtMs: now,
       createdAt: new Date().toLocaleString('vi-VN'),
       code: newCode,
-<<<<<<< HEAD
       ...newHouse,
-      imageUrl: newHouse.imageUrl || '/assets/images/house_cau_giay.jpg',
-=======
-      imageUrl: savedHouse.imageUrl ?? payload.imageUrl,
->>>>>>> d6936caeceb048f23ab8f83d23bea8e01699052e
+      imageUrl: (savedHouse.imageUrl ?? payload.imageUrl ?? newHouse.imageUrl) || '/assets/images/house_cau_giay.jpg',
       manager: assignedManager,
       managerPhone: assignedPhone,
       createdBy: creatorUser,

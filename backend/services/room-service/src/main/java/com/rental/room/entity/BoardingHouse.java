@@ -30,6 +30,15 @@ public class BoardingHouse {
     @Column(nullable = false, length = 255)
     private String address;
 
+    @Column(length = 100)
+    private String ward;
+
+    @Column(length = 100)
+    private String district;
+
+    @Column(length = 100)
+    private String city;
+
     @Column(name = "manager_phone", length = 20)
     private String managerPhone;
 
