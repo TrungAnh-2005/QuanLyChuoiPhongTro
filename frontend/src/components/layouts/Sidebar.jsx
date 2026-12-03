@@ -18,7 +18,7 @@ import { useAuth } from '../../features/auth/AuthContext';
 import { useTenantResidency } from '../../features/tenants/useTenantResidency';
 import { useData } from '../../shared/data/RentalDataContext';
 import NavCountBadge from '../shared/NavCountBadge';
-import { getPendingMaintenanceCount } from '../../features/maintenance/maintenance.queue.js';
+import { getSidebarBadges } from './sidebarBadges.js';
 
 const adminNavItems = [
   { name: 'Tổng Quan Nền Tảng', path: '/', icon: LayoutDashboard },
@@ -52,50 +52,21 @@ const tenantNavItems = [
 
 export default function Sidebar({ isOpen = false, onClose = () => {} }) {
   const { user } = useAuth();
-  const { hasActiveRental } = useTenantResidency();
-  const { tickets = [], meterDisputes = [], rooms = [], boardingHouses = [] } = useData() || {};
+  const residency = useTenantResidency();
+  const data = useData() || {};
   const role = user?.role || 'ADMIN';
 
   const navItems =
     role === 'TENANT'
-      ? tenantNavItems.map(item => item.path === '/rooms' && hasActiveRental ? { ...item, name: 'Phòng chung tòa' } : item)
+      ? tenantNavItems.map(item => item.path === '/rooms' && residency?.hasActiveRental ? { ...item, name: 'Phòng chung tòa' } : item)
       : role === 'STAFF'
       ? staffNavItems
       : adminNavItems;
 
-  const pendingHousesCount = React.useMemo(() => {
-    if (role !== 'ADMIN') return 0;
-    try {
-      const s = localStorage.getItem('rental_boarding_houses');
-      if (s) {
-        const arr = JSON.parse(s);
-        return Array.isArray(arr) ? arr.filter((h) => h.status === 'PENDING_APPROVAL').length : 0;
-      }
-    } catch {}
-    return 0;
-  }, [role]);
-
-  const staffPendingRequestsCount = React.useMemo(() => {
-    if (role !== 'STAFF') return 0;
-    try {
-      const s = localStorage.getItem('rental_room_requests');
-      if (s) {
-        const arr = JSON.parse(s);
-        if (Array.isArray(arr)) {
-          return arr.filter(r => r.status === 'PENDING' || r.status === 'ROOMMATES_APPROVED').length;
-        }
-      }
-    } catch {}
-    return 0;
-  }, [role]);
-
-  const pendingMaintenanceCount = React.useMemo(() => getPendingMaintenanceCount({
-    tickets,
-    meterDisputes,
-    rooms,
-    boardingHouses,
-    user,
-  }), [tickets, meterDisputes, rooms, boardingHouses, user]);
+  const badges = React.useMemo(
+    () => getSidebarBadges({ role, user, data, residency }),
+    [role, user, data, residency]
+  );
 
   const sidebarContent = (
     <div className="flex flex-col h-full bg-white/95 backdrop-blur-md text-slate-700">
@@ -167,14 +138,8 @@ export default function Sidebar({ isOpen = false, onClose = () => {} }) {
                     <Icon className="w-4 h-4 shrink-0" />
                   </div>
                   <span className="truncate flex-1">{item.name}</span>
-                  {item.path === '/admin/houses' && role === 'ADMIN' && pendingHousesCount > 0 && (
-                    <NavCountBadge count={pendingHousesCount} tone="amber" />
-                  )}
-                  {item.path === '/rooms' && role === 'STAFF' && staffPendingRequestsCount > 0 && (
-                    <NavCountBadge count={staffPendingRequestsCount} />
-                  )}
-                  {item.path === '/maintenance' && role === 'STAFF' && pendingMaintenanceCount > 0 && (
-                    <NavCountBadge count={pendingMaintenanceCount} tone="rose" />
+                  {badges[item.path]?.count > 0 && (
+                    <NavCountBadge count={badges[item.path].count} tone={badges[item.path].tone} />
                   )}
                 </>
               )}

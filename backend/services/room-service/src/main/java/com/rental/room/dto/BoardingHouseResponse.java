@@ -15,6 +15,9 @@ public class BoardingHouseResponse {
     private Long id;
     private String name;
     private String address;
+    private String ward;
+    private String district;
+    private String city;
     private String managerPhone;
     private int totalBuildings;
     private LocalDateTime createdAt;

@@ -18,6 +18,10 @@ public class CreateBoardingHouseRequest {
     @NotBlank(message = "Address is required")
     private String address;
 
+    private String ward;
+    private String district;
+    private String city;
+
     private String managerPhone;
 
     private Long ownerId;
