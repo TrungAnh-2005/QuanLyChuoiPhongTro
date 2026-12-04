@@ -14,9 +14,7 @@ services:
     ports:
       - "${MYSQL_PORT:-3306}:3306"
     volumes:
-      - ./docker/mysql/init/01-init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
-      - ./docker/mysql/init/03-notifications.sql:/docker-entrypoint-initdb.d/03-notifications.sql:ro
-      - ./docker/mysql/init/04-workflow-resources.sql:/docker-entrypoint-initdb.d/04-workflow-resources.sql:ro
+      - ./full_microservices_database_setup.sql:/docker-entrypoint-initdb.d/01-full-setup.sql:ro
       - mysql_data:/var/lib/mysql
     command:
       - --character-set-server=utf8mb4
