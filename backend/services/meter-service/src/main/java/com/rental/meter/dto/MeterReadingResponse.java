@@ -26,4 +26,8 @@ public class MeterReadingResponse {
     private Double usageAmount;
     private BigDecimal fee;
     private LocalDateTime createdAt;
+    private String confirmationStatus;
+    private LocalDateTime confirmedAt;
+    private Long confirmedByTenantId;
+    private LocalDateTime autoConfirmAt;
 }

@@ -1,11 +1,23 @@
-const belongsToTenant = (record, tenant) => record.tenantId != null && String(record.tenantId) === String(tenant.id);
+const sameId = (left, right) => left != null && right != null && String(left) === String(right);
+const belongsToTenant = (record, tenant) => sameId(record?.tenantId, tenant?.id);
 
-export function selectTenantInvoices(invoices, contracts, tenant) {
+export function selectTenantInvoices(invoices, contracts, tenant, activeContracts = []) {
   if (tenant?.id == null) return [];
 
-  const monthly = invoices.filter(invoice => belongsToTenant(invoice, tenant))
-    .map(invoice => ({ ...invoice, invoiceType: 'MONTHLY' }));
-  const deposits = contracts.filter(contract => belongsToTenant(contract, tenant)
+  const sharedContractIds = new Set(
+    (activeContracts || []).map(contract => contract?.id).filter(id => id != null).map(String)
+  );
+  const belongsToSharedContract = invoice =>
+    invoice?.contractId != null && sharedContractIds.has(String(invoice.contractId));
+
+  const monthly = (invoices || [])
+    .filter(invoice => belongsToTenant(invoice, tenant) || belongsToSharedContract(invoice))
+    .map(invoice => ({
+      ...invoice,
+      invoiceType: 'MONTHLY',
+      isSharedRoomInvoice: !belongsToTenant(invoice, tenant) && belongsToSharedContract(invoice),
+    }));
+  const deposits = (contracts || []).filter(contract => belongsToTenant(contract, tenant)
     && contract.depositPaid && Number(contract.depositAmount) > 0);
 
   return [...monthly, ...deposits.map(contract => ({

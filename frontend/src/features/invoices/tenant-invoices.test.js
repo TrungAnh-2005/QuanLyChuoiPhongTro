@@ -21,6 +21,23 @@ test('tenant invoice history uses tenant IDs and lists confirmed deposits only',
   assert.deepEqual(filterTenantInvoices(rows, 'DEPOSIT', 'UNPAID', ''), []);
 });
 
+test('roommates see monthly invoices for their active shared contract without claiming representative deposits', () => {
+  const invoices = [
+    { id: 10, contractId: 300, tenantId: 7, room: 'P.201', status: 'UNPAID', code: 'HD-201' },
+    { id: 11, contractId: 301, tenantId: 9, room: 'P.202', status: 'UNPAID', code: 'HD-202' },
+  ];
+  const contracts = [
+    { id: 300, tenantId: 7, depositPaid: true, depositAmount: 3000000, roomNumber: 'P.201' },
+  ];
+  const roommate = { id: 8, fullName: 'Tran Roommate' };
+  const activeContracts = [{ id: 300, tenantId: 7, roomId: 201, status: 'ACTIVE' }];
+
+  const rows = selectTenantInvoices(invoices, contracts, roommate, activeContracts);
+
+  assert.deepEqual(rows.map(row => row.id), [10]);
+  assert.equal(rows[0].isSharedRoomInvoice, true);
+});
+
 test('a failed manual payment confirmation propagates its error without marking the invoice paid', async () => {
   const invoice = { id: 1, status: 'UNPAID' };
   const failure = new Error('Payment confirmation failed');

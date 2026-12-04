@@ -29,7 +29,7 @@ const statusLabels = {
 
 export default function UserInvoicesPage() {
   const { user, testMode } = useAuth();
-  const { currentTenant } = useTenantResidency();
+  const { currentTenant, activeContracts } = useTenantResidency();
   const walletTenantId = currentTenant?.id ?? user?.tenantId ?? user?.id;
   const { invoices = [], allInvoices, contracts = [], refreshData } = useData();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -41,7 +41,7 @@ export default function UserInvoicesPage() {
   const [paymentModalInvoice, setPaymentModalInvoice] = useState(null);
   const [successToast, setSuccessToast] = useState(null);
 
-  const combinedInvoices = selectTenantInvoices(allInvoices ?? invoices, contracts, currentTenant);
+  const combinedInvoices = selectTenantInvoices(allInvoices ?? invoices, contracts, currentTenant, activeContracts);
   const displayedInvoices = filterTenantInvoices(combinedInvoices, invoiceType, filterStatus, searchTerm);
   const unpaidTotal = combinedInvoices.filter(isInvoicePayable)
     .reduce((sum, invoice) => sum + Number(invoice.total ?? invoice.totalAmount ?? 0), 0);
@@ -193,6 +193,11 @@ export default function UserInvoicesPage() {
                   }`}>
                     {statusLabels[inv.status] || inv.status}
                   </span>
+                  {inv.isSharedRoomInvoice && (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                      Hóa đơn chung phòng
+                    </span>
+                  )}
                 </div>
 
                 <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1 font-medium">

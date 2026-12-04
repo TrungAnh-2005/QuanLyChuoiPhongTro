@@ -10,4 +10,6 @@ public interface MeterService {
     MeterReadingResponse recordReading(RecordMeterReadingRequest request);
     MeterReadingResponse getLatestReading(Long roomId, MeterType meterType);
     List<MeterReadingResponse> getReadingsByRoom(Long roomId);
+    List<MeterReadingResponse> confirmRoomPeriod(Long roomId, String period, Long tenantId);
+    int autoConfirmExpiredReadings();
 }
