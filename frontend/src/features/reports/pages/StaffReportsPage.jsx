@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import { filterManagedProperties } from '../../properties/property.rules.js';
+import { getAdminReportPeriods } from '../admin-report.js';
 import {
   BarChart3,
   Download,
@@ -13,34 +14,33 @@ import { useAuth } from '../../auth/AuthContext';
 import { useData } from '../../../shared/data/RentalDataContext';
 
 export default function StaffReportsPage() {
-  const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
-
   const { user } = useAuth();
-  const { rooms = [], invoices = [], revenueReport } = useData();
+  const { boardingHouses: apiBoardingHouses = [], rooms = [], invoices = [], allInvoices } = useData() || {};
 
+  const periods = useMemo(() => getAdminReportPeriods(), []);
   const [selectedFacility, setSelectedFacility] = useState('ALL');
-  const [timeRange, setTimeRange] = useState('9_MONTHS');
+  const [timeRange, setTimeRange] = useState(periods[0].id);
   const [pdfToast, setPdfToast] = useState(false);
 
-  const staffManageableHouses = useMemo(() => filterManagedProperties(apiBoardingHouses, user), [apiBoardingHouses, user]);
-
+  const staffManageableHouses = useMemo(
+    () => filterManagedProperties(apiBoardingHouses, user),
+    [apiBoardingHouses, user]
+  );
   const staffHouseCodes = useMemo(() => staffManageableHouses.map((h) => h.code), [staffManageableHouses]);
 
-  const facilities = useMemo(() => {
-    return [
+  const facilities = useMemo(
+    () => [
       { code: 'ALL', name: 'Toàn Bộ Cơ Sở Của Tôi' },
-      ...staffManageableHouses.map((h) => ({ code: h.code, name: h.name }))
-    ];
-  }, [staffManageableHouses]);
+      ...staffManageableHouses.map((h) => ({ code: h.code, name: h.name })),
+    ],
+    [staffManageableHouses]
+  );
 
-  const facilityStats = useMemo(() => {
-    let baseRooms = rooms.filter((r) => staffHouseCodes.includes(r.houseCode));
-    let baseInvoices = invoices.filter((i) => {
-      if (i.houseCode && staffHouseCodes.includes(i.houseCode)) return true;
-      const invRoom = rooms.find((r) => r.number === i.room);
-      return invRoom && staffHouseCodes.includes(invRoom.houseCode);
-    });
+  const activePeriod = periods.find((period) => period.id === timeRange) || periods[0];
+  const invoiceSource = allInvoices ?? invoices;
 
+  const { facilityStats, chartData } = useMemo(() => {
+    const baseRooms = rooms.filter((r) => staffHouseCodes.includes(r.houseCode));
     const targetRooms = selectedFacility === 'ALL'
       ? baseRooms
       : baseRooms.filter((r) => r.houseCode === selectedFacility);
@@ -50,29 +50,58 @@ export default function StaffReportsPage() {
     const vacantRooms = targetRooms.filter((r) => r.status === 'AVAILABLE').length;
     const occupancyRate = totalRooms > 0 ? Math.round((occupiedRooms / totalRooms) * 100) : 0;
 
-    const targetInvoices = selectedFacility === 'ALL'
-      ? baseInvoices
-      : baseInvoices.filter((i) => (i.houseCode === selectedFacility) || (i.house && i.house.includes(selectedFacility)));
+    const scopedInvoices = invoiceSource.filter((i) => {
+      const invRoom = rooms.find((r) => String(r.id) === String(i.roomId) || r.number === i.room);
+      const houseCode = i.houseCode || invRoom?.houseCode;
+      if (!houseCode || !staffHouseCodes.includes(houseCode)) return false;
+      if (selectedFacility !== 'ALL' && houseCode !== selectedFacility) return false;
+      return true;
+    });
 
-    const totalRevenue = targetInvoices
-      .filter((i) => i.status === 'PAID')
-      .reduce((sum, i) => sum + (i.total || 0), 0);
+    const periodSet = new Set(activePeriod.monthKeys);
+    const periodInvoices = scopedInvoices.filter((i) => i.monthKey && periodSet.has(i.monthKey));
 
-    const overdueArrears = targetInvoices
-      .filter((i) => i.status === 'OVERDUE' || i.status === 'UNPAID')
-      .reduce((sum, i) => sum + (i.total || 0), 0);
+    const paidInvoices = periodInvoices.filter((i) => i.status === 'PAID');
+    const unpaidInvoices = periodInvoices.filter((i) => i.status === 'OVERDUE' || i.status === 'UNPAID');
+
+    const totalRevenue = paidInvoices.reduce((sum, i) => sum + Number(i.total ?? i.totalAmount ?? 0), 0);
+    const overdueArrears = unpaidInvoices.reduce((sum, i) => sum + Number(i.total ?? i.totalAmount ?? 0), 0);
+    const totalBilled = periodInvoices
+      .filter((i) => i.status !== 'CANCELLED')
+      .reduce((sum, i) => sum + Number(i.total ?? i.totalAmount ?? 0), 0);
+    const collectionRate = totalBilled > 0 ? Math.round((totalRevenue / totalBilled) * 100) : 0;
+
+    const monthlyMap = new Map(activePeriod.monthKeys.map((key) => [key, { paid: 0, billed: 0 }]));
+    for (const inv of periodInvoices) {
+      const bucket = monthlyMap.get(inv.monthKey);
+      if (!bucket || inv.status === 'CANCELLED') continue;
+      const amount = Number(inv.total ?? inv.totalAmount ?? 0);
+      bucket.billed += amount;
+      if (inv.status === 'PAID') bucket.paid += amount;
+    }
+
+    const series = Array.from(monthlyMap, ([key, { paid, billed }]) => ({
+      month: `${key.slice(5)}/${key.slice(0, 4)}`,
+      revenue: Math.round((paid / 1000000) * 100) / 100,
+      profit: Math.round((billed / 1000000) * 100) / 100,
+    }));
 
     return {
-      totalRooms,
-      occupiedRooms,
-      vacantRooms,
-      occupancyRate,
-      totalRevenue,
-      overdueArrears
+      facilityStats: {
+        totalRooms,
+        occupiedRooms,
+        vacantRooms,
+        occupancyRate,
+        totalRevenue,
+        overdueArrears,
+        totalBilled,
+        collectionRate,
+        paidCount: paidInvoices.length,
+        totalInvoiceCount: periodInvoices.filter((i) => i.status !== 'CANCELLED').length,
+      },
+      chartData: series,
     };
-  }, [rooms, invoices, selectedFacility, staffHouseCodes]);
-
-  const chartData = (revenueReport?.monthlyData || []).map(m=>({month:m.monthLabel || `Tháng ${m.month}`,revenue:Number(m.revenue)/1000000}));
+  }, [rooms, invoiceSource, selectedFacility, staffHouseCodes, activePeriod]);
 
   return (
     <div className="space-y-6">
@@ -81,10 +110,10 @@ export default function StaffReportsPage() {
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
             <BarChart3 className="w-7 h-7 text-purple-600" />
-            <span>Báo Cáo Tài Chính & Hiệu Suất Cơ Sở</span>
+            <span>Báo Cáo Tài Chính &amp; Hiệu Suất Cơ Sở</span>
           </h1>
           <p className="text-slate-500 text-sm mt-1 font-medium">
-            Theo dõi doanh thu phòng, công nợ quá hạn, chi phí và tỷ lệ lấp đầy phòng theo từng cơ sở được phân công.
+            Theo dõi doanh thu phòng, công nợ chưa thu và tỷ lệ lấp đầy phòng theo từng cơ sở được phân công.
           </p>
         </div>
 
@@ -106,7 +135,7 @@ export default function StaffReportsPage() {
         </div>
       )}
 
-      <ReportPeriodFilter value={timeRange} onChange={setTimeRange} color="purple" />
+      <ReportPeriodFilter value={timeRange} onChange={setTimeRange} options={periods} color="purple" />
 
       {/* Facility Selector */}
       <div className="bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -145,18 +174,18 @@ export default function StaffReportsPage() {
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Doanh Thu Đã Thu Tháng Này</div>
+          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Doanh Thu Thực Thu</div>
           <div className="text-2xl font-black text-emerald-700 mt-2">
             {facilityStats.totalRevenue.toLocaleString('vi-VN')} đ
           </div>
           <div className="text-xs text-emerald-600 font-bold mt-1 flex items-center gap-1">
             <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Đã thanh toán thực tế</span>
+            <span>{facilityStats.paidCount} hóa đơn đã thanh toán</span>
           </div>
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Công Nợ Đang Treo (Quá Hạn)</div>
+          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Công Nợ Chưa Thu</div>
           <div className="text-2xl font-black text-rose-700 mt-2">
             {facilityStats.overdueArrears.toLocaleString('vi-VN')} đ
           </div>
@@ -167,12 +196,12 @@ export default function StaffReportsPage() {
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
-          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Lợi Nhuận Ròng Ước Tính</div>
+          <div className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tổng Phát Sinh &amp; Tỷ Lệ Thu</div>
           <div className="text-2xl font-black text-slate-900 mt-2">
-            {Math.round(facilityStats.totalRevenue * 0.75).toLocaleString('vi-VN')} đ
+            {facilityStats.collectionRate}%
           </div>
           <div className="text-xs text-blue-600 font-medium mt-1">
-            Đã trừ chi phí điện nước buôn & bảo trì
+            Phát sinh: {facilityStats.totalBilled.toLocaleString('vi-VN')} đ ({facilityStats.totalInvoiceCount} HĐ)
           </div>
         </div>
       </div>
@@ -180,10 +209,10 @@ export default function StaffReportsPage() {
       {/* Main Chart */}
       <RevenueReportChart
         data={chartData}
-        title={`Doanh Thu & Lợi Nhuận Cơ Sở: ${facilities.find(facility => facility.code === selectedFacility)?.name || 'Cơ sở của tôi'}`}
-        description="Số liệu doanh thu tiền thuê phòng và lợi nhuận thực tế thu được của cơ sở"
-        revenueLabel="Doanh thu phòng"
-        comparisonLabel="Lợi nhuận ròng"
+        title={`Doanh Thu & Tổng Phát Sinh: ${facilities.find((facility) => facility.code === selectedFacility)?.name || 'Cơ sở của tôi'}`}
+        description={`Số liệu hóa đơn thực tế trong kỳ ${activePeriod.label.toLowerCase()}`}
+        revenueLabel="Thực thu"
+        comparisonLabel="Tổng phát sinh"
         color="purple"
       />
     </div>

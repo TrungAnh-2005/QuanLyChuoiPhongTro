@@ -39,10 +39,32 @@ public class MeterController {
         return ResponseEntity.ok(ApiResponse.success(response, "Get latest meter reading successfully"));
     }
 
+    public record ConfirmMeterPeriodRequest(String period, Long tenantId) {}
+
     @GetMapping("/rooms/{roomId}")
     public ResponseEntity<ApiResponse<List<MeterReadingResponse>>> getReadingsByRoom(@PathVariable Long roomId) {
         List<MeterReadingResponse> response = meterService.getReadingsByRoom(roomId);
         return ResponseEntity.ok(ApiResponse.success(response, "Get meter readings successfully"));
+    }
+
+    @PostMapping("/rooms/{roomId}/confirm")
+    public ResponseEntity<ApiResponse<List<MeterReadingResponse>>> confirmRoomPeriod(
+            @PathVariable Long roomId,
+            @RequestBody ConfirmMeterPeriodRequest request,
+            @RequestHeader(value = "X-User-Id", required = false) String userIdHeader
+    ) {
+        Long fallbackUserId = null;
+        if (userIdHeader != null && !userIdHeader.isBlank()) {
+            try {
+                fallbackUserId = Long.parseLong(userIdHeader.trim());
+            } catch (NumberFormatException ignored) {
+                fallbackUserId = null;
+            }
+        }
+        Long resolvedTenantId = request != null && request.tenantId() != null ? request.tenantId() : fallbackUserId;
+        String period = request != null ? request.period() : null;
+        List<MeterReadingResponse> response = meterService.confirmRoomPeriod(roomId, period, resolvedTenantId);
+        return ResponseEntity.ok(ApiResponse.success(response, "Meter readings confirmed successfully"));
     }
 
 }

@@ -14,6 +14,14 @@ saveMeterReading: async id => {
       setDrafts(prev => { const next = {...prev}; delete next[id]; return next; }); await refreshData(); return { success: true };
     },
 submitMeterDispute: input => create('meterDisputes',{roomId:input.roomId || room(input.room || input.roomNumber).id,tenantId:tenantId(input),recordedPeriod:input.recordedPeriod || billingMonth,meterType:input.meterType,systemReading:input.systemReading == null ? null : Number(input.systemReading),reportedReading:Number(input.reportedReading),note:input.note || input.reason,imageUrl:input.imageUrl}),
-resolveMeterDispute: (id,status='RESOLVED',note='') => patch('meterDisputes',id,{status,resolutionNotes:note})
+resolveMeterDispute: (id,status='RESOLVED',note='') => patch('meterDisputes',id,{status,resolutionNotes:note}),
+confirmMeterPeriod: async ({ roomId, period, tenantId: explicitTenantId }) => {
+      await api.post(`/meters/rooms/${roomId}/confirm`, {
+        period,
+        tenantId: explicitTenantId ?? tenantId({}),
+      });
+      await refreshData();
+      return { success: true };
+    }
 };
 }

@@ -59,6 +59,20 @@ public class MeterReading {
     @Builder.Default
     @Column(name = "closed", nullable = false)
     private Boolean closed = false;
+
+    @Builder.Default
+    @Column(name = "confirmation_status", length = 30)
+    private String confirmationStatus = "PENDING";
+
+    @Column(name = "confirmed_at")
+    private LocalDateTime confirmedAt;
+
+    @Column(name = "confirmed_by_tenant_id")
+    private Long confirmedByTenantId;
+
+    @Column(name = "auto_confirm_at")
+    private LocalDateTime autoConfirmAt;
+
     @LastModifiedDate
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;

@@ -1,5 +1,5 @@
 import { filterManagedProperties } from '../../properties/property.rules.js';
-import { useState, useMemo } from 'react';
+import { Fragment, useState, useMemo } from 'react';
 import {
   Zap,
   Clock,
@@ -214,6 +214,22 @@ try {
   }, [scopedReadings, invoices]);
   const totalRoomsCount = scopedReadings.length;
   const unrecordedCount = Math.max(0, totalRoomsCount - recordedCount);
+
+  const groupedFilteredReadings = useMemo(() => {
+    const houseNameByCode = new Map(
+      staffManageableHouses.map((h) => [h.code, h.name || h.code])
+    );
+    const groups = new Map();
+    filteredReadings.forEach((r) => {
+      const code = r.houseCode || 'OTHER';
+      const name = r.house || houseNameByCode.get(code) || code || 'Cơ sở chưa xác định';
+      if (!groups.has(code)) {
+        groups.set(code, { code, name, items: [] });
+      }
+      groups.get(code).items.push({ ...r, resolvedHouseName: name });
+    });
+    return [...groups.values()];
+  }, [filteredReadings, staffManageableHouses]);
 
   const handleSaveFromAi = (readingData) => {
     let target = null;
@@ -495,7 +511,7 @@ try {
           <table className="w-full text-left text-xs text-slate-600">
             <thead className="bg-slate-50/90 text-slate-600 uppercase tracking-wider font-bold border-b border-slate-200">
               <tr>
-                <th className="py-3.5 px-4">Phòng / Khách Thuê</th>
+                <th className="py-3.5 px-4">Phòng / Nhà Trọ &amp; Khách Thuê</th>
                 <th className="py-3.5 px-4">
                   <div className="flex items-center gap-1.5 text-amber-600 font-bold">
                     <Zap className="w-3.5 h-3.5" />
@@ -534,47 +550,76 @@ try {
                   </td>
                 </tr>
               ) : (
-                filteredReadings.map((r) => {
-                  const elecPrice = utilityPrices.elecPrice || r.elecPrice || 3500;
-                  const waterPrice = utilityPrices.waterPrice || r.waterPrice || 25000;
-                  const elecUsed = Math.max(0, r.newElec - r.oldElec);
-                  const waterUsed = Math.max(0, r.newWater - r.oldWater);
-                  const totalCost = elecUsed * elecPrice + waterUsed * waterPrice;
-
-                  const roomInvoice = invoices.find(
-                    (inv) => inv.room === r.room && (!r.houseCode || inv.house?.includes(r.houseCode) || inv.house === r.house)
-                  );
-                  const isPaidRoom = r.paid || roomInvoice?.status === 'PAID';
-                  const isAvailableRoom = r.status === 'AVAILABLE' || r.status === 'MAINTENANCE';
-
+                groupedFilteredReadings.map((group) => {
+                  const groupRecorded = group.items.filter((item) => isRoomClosedOrPaid(item)).length;
                   return (
-                    <tr
-                      key={r.id}
-                      className={`hover:bg-purple-50/40 transition-all ${r.recorded ? 'bg-slate-50/40' : 'bg-white'}`}
-                    >
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2">
-                          <span className="font-black text-slate-900 text-sm">{r.room}</span>
-                          {r.houseCode && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
-                              {r.houseCode}
+                    <Fragment key={group.code}>
+                      <tr className="bg-purple-50/60 border-y border-purple-100">
+                        <td colSpan={9} className="py-2.5 px-4">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <Building2 className="w-4 h-4 text-purple-600 shrink-0" />
+                              <span className="font-extrabold text-slate-900 text-xs">{group.name}</span>
+                              {group.code !== 'OTHER' && (
+                                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-white text-purple-700 border border-purple-200">
+                                  {group.code}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-bold text-slate-600">
+                              {group.items.length} phòng • Đã chốt{' '}
+                              <span className="text-emerald-700">{groupRecorded}/{group.items.length}</span>
                             </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] mt-0.5 flex items-center gap-1">
-                          {isAvailableRoom ? (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1">
-                              <Home className="w-3 h-3 text-blue-500" />
-                              <span>{r.status === 'MAINTENANCE' ? 'Bảo trì' : 'Phòng trống'}</span>
-                            </span>
-                          ) : (
-                            <span className="text-slate-600 font-semibold flex items-center gap-1">
-                              <User className="w-3 h-3 text-slate-400" />
-                              <span>{r.tenant || 'Khách Đang Thuê'}</span>
-                            </span>
-                          )}
-                        </div>
-                      </td>
+                          </div>
+                        </td>
+                      </tr>
+                      {group.items.map((r) => {
+                        const elecPrice = utilityPrices.elecPrice || r.elecPrice || 3500;
+                        const waterPrice = utilityPrices.waterPrice || r.waterPrice || 25000;
+                        const elecUsed = Math.max(0, r.newElec - r.oldElec);
+                        const waterUsed = Math.max(0, r.newWater - r.oldWater);
+                        const totalCost = elecUsed * elecPrice + waterUsed * waterPrice;
+
+                        const roomInvoice = invoices.find(
+                          (inv) => inv.room === r.room && (!r.houseCode || inv.house?.includes(r.houseCode) || inv.house === r.house)
+                        );
+                        const isPaidRoom = r.paid || roomInvoice?.status === 'PAID';
+                        const isAvailableRoom = r.status === 'AVAILABLE' || r.status === 'MAINTENANCE';
+
+                        return (
+                          <tr
+                            key={r.id}
+                            className={`hover:bg-purple-50/40 transition-all ${r.recorded ? 'bg-slate-50/40' : 'bg-white'}`}
+                          >
+                            <td className="py-3.5 px-4">
+                              <div className="flex items-center gap-2">
+                                <span className="font-black text-slate-900 text-sm">{r.room}</span>
+                                {r.houseCode && (
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                                    {r.houseCode}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 font-medium mt-0.5 flex items-center gap-1">
+                                <Building2 className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate max-w-[190px]" title={r.resolvedHouseName}>
+                                  {r.resolvedHouseName}
+                                </span>
+                              </div>
+                              <div className="text-[11px] mt-1 flex items-center gap-1">
+                                {isAvailableRoom ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 inline-flex items-center gap-1">
+                                    <Home className="w-3 h-3 text-blue-500" />
+                                    <span>{r.status === 'MAINTENANCE' ? 'Bảo trì' : 'Phòng trống'}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-600 font-semibold flex items-center gap-1">
+                                    <User className="w-3 h-3 text-slate-400" />
+                                    <span>{r.tenant || 'Khách Đang Thuê'}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </td>
 
                       <td className="py-3.5 px-4 font-mono text-slate-600 font-semibold">
                         {r.oldElec}
@@ -677,6 +722,9 @@ try {
                         </div>
                       </td>
                     </tr>
+                        );
+                      })}
+                    </Fragment>
                   );
                 })
               )}

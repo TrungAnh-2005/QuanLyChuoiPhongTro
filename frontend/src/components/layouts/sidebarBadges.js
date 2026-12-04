@@ -1,4 +1,5 @@
 import { getPendingMaintenanceCount } from '../../features/maintenance/maintenance.queue.js';
+import { countPendingMeterConfirmations } from '../../features/meters/tenant-meters.js';
 import { createStaffScopeMatcher, getStaffPendingRoomQueues, sameId } from '../../features/rooms/room.queues.js';
 import { isRentalRequest, tenantRoomRequests } from '../../features/rooms/room.rules.js';
 
@@ -33,6 +34,7 @@ function getStaffBadges(data = {}, user) {
     rooms = [],
     roomMembers = [],
     meters = [],
+    allInvoices = [],
     invoices = [],
     saasInvoices = [],
     tickets = [],
@@ -50,7 +52,8 @@ function getStaffBadges(data = {}, user) {
     meter => meter.status === 'OCCUPIED' && !meter.recorded && belongsToStaff(meter)
   ).length;
 
-  const unpaidTenantInvoices = invoices.filter(
+  const staffInvoiceSource = allInvoices.length > 0 ? allInvoices : invoices;
+  const unpaidTenantInvoices = staffInvoiceSource.filter(
     invoice => (invoice.status === 'UNPAID' || invoice.status === 'OVERDUE') && belongsToStaff(invoice)
   ).length;
 
@@ -84,6 +87,7 @@ function getTenantBadges(data = {}, user, residency = {}) {
     roomRequests = [],
     allInvoices = [],
     invoices = [],
+    readings = [],
     tickets = [],
     meterDisputes = [],
   } = data;
@@ -91,6 +95,7 @@ function getTenantBadges(data = {}, user, residency = {}) {
   const currentTenant = residency?.currentTenant || null;
   const tenantId = currentTenant?.id;
   const activeContracts = residency?.activeContracts || [];
+  const activeContractIds = new Set(activeContracts.map(c => c.id).filter(v => v != null).map(String));
   const activeRoomIds = new Set(activeContracts.map(c => c.roomId).filter(v => v != null).map(String));
   const activeRoomNumbers = new Set(activeContracts.map(c => c.roomNumber).filter(Boolean));
   const userFullName = (user?.fullName || currentTenant?.fullName || '').toLowerCase().trim();
@@ -128,10 +133,17 @@ function getTenantBadges(data = {}, user, residency = {}) {
     dispute => dispute.status === 'PENDING' && isOwnRecord(dispute)
   ).length;
 
+  const pendingMeterConfirmations = countPendingMeterConfirmations({
+    activeContracts,
+    readings,
+  });
+
   const invoiceSource = allInvoices.length > 0 ? allInvoices : invoices;
   const unpaidInvoices = invoiceSource.filter(
     invoice => (invoice.status === 'UNPAID' || invoice.status === 'OVERDUE')
-      && (tenantId != null ? sameId(invoice.tenantId, tenantId) : isOwnRecord(invoice))
+      && (tenantId != null
+        ? (sameId(invoice.tenantId, tenantId) || (invoice.contractId != null && activeContractIds.has(String(invoice.contractId))))
+        : isOwnRecord(invoice))
   ).length;
 
   const openTickets = tickets.filter(
@@ -141,9 +153,9 @@ function getTenantBadges(data = {}, user, residency = {}) {
   return compactBadges({
     '/': badge(pendingContracts + pendingRoommateVotes, 'purple'),
     '/rooms': badge(pendingRentals, 'amber'),
-    '/meters': badge(pendingDisputes, 'amber'),
+    '/meters': badge(pendingMeterConfirmations, 'amber'),
     '/invoices': badge(unpaidInvoices, 'rose'),
-    '/maintenance': badge(openTickets, 'amber'),
+    '/maintenance': badge(openTickets + pendingDisputes, 'amber'),
   });
 }
 
