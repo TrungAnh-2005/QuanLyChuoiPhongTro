@@ -34,6 +34,7 @@ function getStaffBadges(data = {}, user) {
     rooms = [],
     roomMembers = [],
     meters = [],
+    allInvoices = [],
     invoices = [],
     saasInvoices = [],
     tickets = [],
@@ -51,7 +52,8 @@ function getStaffBadges(data = {}, user) {
     meter => meter.status === 'OCCUPIED' && !meter.recorded && belongsToStaff(meter)
   ).length;
 
-  const unpaidTenantInvoices = invoices.filter(
+  const staffInvoiceSource = allInvoices.length > 0 ? allInvoices : invoices;
+  const unpaidTenantInvoices = staffInvoiceSource.filter(
     invoice => (invoice.status === 'UNPAID' || invoice.status === 'OVERDUE') && belongsToStaff(invoice)
   ).length;
 

@@ -31,7 +31,7 @@ function getNumericId(record) {
   return Number.isFinite(num) ? num : 0;
 }
 
-function compareInvoicesNewestFirst(left, right) {
+export function compareInvoicesNewestFirst(left, right) {
   const leftTime = parseTimestamp(left.createdAt ?? left.paidAt);
   const rightTime = parseTimestamp(right.createdAt ?? right.paidAt);
   if (leftTime != null && rightTime != null && leftTime !== rightTime) {
