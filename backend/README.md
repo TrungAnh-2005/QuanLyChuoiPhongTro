@@ -55,9 +55,9 @@ Các file `.env` và `.env.example` nằm ở thư mục gốc, `backend`, `fron
 
 Các nhóm chức năng đã nối Gateway: cơ sở/phòng; khách thuê và tạo hợp đồng khi xếp phòng; yêu cầu thuê/đổi/gia hạn/trả phòng; ký và xác nhận cọc; ở ghép và cư trú; điện nước/biểu giá/khiếu nại; hóa đơn/thu tiền; bảo trì; quyết toán và thông báo. Các resource bổ sung dùng controller và entity/repository riêng, ví dụ `/api/rooms/service-configs`, `/api/contracts/requests`, `/api/tenants/members`; xem [API.md](API.md) và [API_LIST.md](../API_LIST.md) để lấy đường dẫn hiện hành.
 
-Database mới: Compose chạy `01-init-databases.sql`, `03-notifications.sql`, `04-workflow-resources.sql`. Hibernate tạo/cập nhật các bảng entity nghiệp vụ; auth-service có seed riêng. Script seed cũ `02-seed-data.sql` vẫn được giữ để tham khảo nhưng không chạy tự động vì dùng nhiều bảng/schema không khớp với backend hiện tại.
+Database mới: Compose tự động chạy duy nhất file gốc [`full_microservices_database_setup.sql`](../full_microservices_database_setup.sql) để khởi tạo toàn bộ 11 schema microservice, bảng dữ liệu và tài khoản mẫu (mật khẩu `password`). Hibernate tự cập nhật các cột/bảng entity bổ sung nếu cần.
 
-Database đang có: không xóa volume. Áp dụng các script bổ sung sau khi sao lưu và kiểm tra schema. File `init-scripts/full_microservices_database_setup.sql` có `DROP TABLE` và một số cấu trúc khác entity hiện tại (đặc biệt meter_readings), vì vậy không tự import vào database đang sử dụng.
+Database đang có: không xóa volume và không import lại `full_microservices_database_setup.sql` đè lên database đang chạy dữ liệu thật vì script chứa `DROP TABLE`.
 
 Thu tiền mặt được ghi qua payment-service, billing cập nhật hóa đơn bằng sự kiện RabbitMQ. VNPay/MoMo/SePay và OCR cần thông tin nhà cung cấp thật trong `.env` backend. Khi chưa cấu hình hoặc nhà cung cấp lỗi, API báo lỗi; không tạo thanh toán hay kết quả OCR giả. Các màn hình cấu hình SMTP/SMS và gửi email/SMS thực tế chưa được triển khai. Thông báo hiện tại là IN_APP; chưa tự phát cho mọi sự kiện nghiệp vụ.
 

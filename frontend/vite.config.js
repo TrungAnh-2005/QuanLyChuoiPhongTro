@@ -5,6 +5,21 @@ export default defineConfig(({mode}) => {
  const env = loadEnv(mode,process.cwd(),'');
  return {
  plugins:[react(),tailwindcss()],
- server:{host:true,port:5173,proxy:{'/api':{target:env.GATEWAY_URL || 'http://localhost:8080',changeOrigin:true}}}
+ server: {
+  host: true,
+  port: 5173,
+  allowedHosts: true,
+  proxy: {
+   '/api': {
+    target: env.GATEWAY_URL || 'http://localhost:8080',
+    changeOrigin: true,
+    configure: (proxy) => {
+     proxy.on('proxyReq', (proxyReq) => {
+      proxyReq.removeHeader('origin');
+     });
+    }
+   }
+  }
+ }
 };
 });
