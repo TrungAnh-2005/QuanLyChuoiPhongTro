@@ -1,5 +1,4 @@
 import { useMemo } from 'react';
-import { filterManagedProperties } from '../../properties/property.rules.js';
 import { Link } from 'react-router-dom';
 import {
   Home,
@@ -17,7 +16,6 @@ import {
   Layers,
   AlertCircle,
   LogOut,
-  CheckCircle2,
   PieChart as PieChartIcon
 } from 'lucide-react';
 import {
@@ -65,7 +63,7 @@ export default function StaffDashboard() {
   const { boardingHouses: apiBoardingHouses = [] } = useData() || {};
 
   const { user } = useAuth();
-  const { invoices = [], tickets = [], rooms = [], tenants = [], roomRequests = [], revenueReport } = useData();
+  const { invoices = [], allInvoices = [], billingMonth = '', tickets = [], rooms = [], tenants = [], roomRequests = [], revenueReport } = useData();
 
   const staffManageableHouses = useMemo(() => {
     try {
@@ -142,6 +140,34 @@ export default function StaffDashboard() {
   });
   const monthlyPaidRevenue = staffPaidInvoices.reduce((s, i) => s + (i.total || 0), 0);
 
+  const billingMonthLabel = useMemo(() => {
+    const match = String(billingMonth || '').match(/^(\d{4})-(\d{2})$/);
+    return match ? `Tháng ${Number(match[2])}/${match[1]}` : 'Kỳ Này';
+  }, [billingMonth]);
+
+  const previousMonthPaidRevenue = useMemo(() => {
+    const match = String(billingMonth || '').match(/^(\d{4})-(\d{2})$/);
+    if (!match) return 0;
+    const prevDate = new Date(Number(match[1]), Number(match[2]) - 2, 1);
+    const prevKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+    return (allInvoices || [])
+      .filter((i) => {
+        if (i.monthKey !== prevKey || i.status !== 'PAID') return false;
+        if (staffHouseCodes.length > 0) {
+          const matchHouse = i.houseCode && staffHouseCodes.includes(i.houseCode);
+          const invRoom = (rooms || []).find((r) => r.number === i.room);
+          const matchRoom = invRoom && staffHouseCodes.includes(invRoom.houseCode);
+          if (!matchHouse && !matchRoom) return false;
+        }
+        return true;
+      })
+      .reduce((sum, i) => sum + (i.total || 0), 0);
+  }, [allInvoices, billingMonth, staffHouseCodes, rooms]);
+
+  const revenueMoMPercent = previousMonthPaidRevenue > 0
+    ? Math.round(((monthlyPaidRevenue - previousMonthPaidRevenue) / previousMonthPaidRevenue) * 1000) / 10
+    : null;
+
   const staffActiveTenants = tenants.filter((t) => {
     if (t.status !== 'ACTIVE') return false;
     const tRoom = t.room || (t.rooms && t.rooms[0]);
@@ -181,11 +207,6 @@ export default function StaffDashboard() {
       (r) => r.status === 'ROOMMATES_APPROVED' || r.status === 'PENDING'
     )
   );
-  const votingCheckoutRequests = dedupeCheckoutRequests(
-    staffCheckoutRequests.filter(
-      (r) => r.status === 'WAITING_ROOMMATES'
-    )
-  );
 
   const openTicketsCount = tickets.filter((t) => {
     if (staffHouseCodes.length > 0) {
@@ -207,18 +228,18 @@ export default function StaffDashboard() {
             </span>
             <span className="status-pill status-pill-success">
               <span className="pulse-dot-green shrink-0" />
-              <span>Hệ Thống Trực Tuyến 99.9%</span>
+              <span>Hệ Thống Trực Tuyến</span>
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
             {staffManageableHouses.length > 1
-              ? `Tổng Quan Chuỗi: ${user?.fullName || 'Lê Thị Thu Ngân'} (${staffManageableHouses.length} Cơ Sở)`
-              : `Tổng Quan Vận Hành: ${staffManageableHouses[0]?.name || user?.houseName || 'Cơ Sở 1 - Cầu Giấy'}`}
+              ? `Tổng Quan Chuỗi: ${user?.fullName || user?.username || 'Quản lý cơ sở'} (${staffManageableHouses.length} Cơ Sở)`
+              : `Tổng Quan Vận Hành: ${staffManageableHouses[0]?.name || user?.houseName || 'Chưa có cơ sở'}`}
           </h1>
           <p className="text-slate-500 text-xs sm:text-sm">
             {staffManageableHouses.length > 1
-              ? `Quản lý vận hành ${staffManageableHouses.map((h) => h.code).join(', ')} • Quy mô: ${totalRooms} phòng • Phụ trách: ${user?.fullName || 'Lê Thị Thu Ngân'}`
-              : `Quản lý trực tiếp chi nhánh ${staffManageableHouses[0]?.code || user?.houseCode || 'CS-01'} • Cán bộ phụ trách: ${user?.fullName || 'Lê Thị Thu Ngân'}`}
+              ? `Quản lý vận hành ${staffManageableHouses.map((h) => h.code).join(', ')} • Quy mô: ${totalRooms} phòng • Phụ trách: ${user?.fullName || user?.username || 'Quản lý cơ sở'}`
+              : `Quản lý trực tiếp chi nhánh ${staffManageableHouses[0]?.code || user?.houseCode || '—'} • Phụ trách: ${user?.fullName || user?.username || 'Quản lý cơ sở'}`}
           </p>
         </div>
 
@@ -319,30 +340,34 @@ export default function StaffDashboard() {
         {/* Card 3: Doanh thu tháng */}
         <div className="bento-card p-5 space-y-3 stagger-item stagger-3 hover:shadow-lg hover:-translate-y-1 transition-all duration-300">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Doanh Thu Tháng 9</span>
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Doanh Thu {billingMonthLabel}</span>
             <div className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold ring-1 ring-emerald-500/10">
               <DollarSign className="w-5 h-5" />
             </div>
           </div>
           <div className="flex items-baseline justify-between">
             <span className="text-3xl font-black text-slate-900 font-mono tracking-tight">
-              {isZeroSandbox
-                ? (monthlyPaidRevenue > 0 ? (monthlyPaidRevenue / 1000000).toFixed(1) + 'M' : '0 ₫')
-                : (monthlyPaidRevenue > 0 ? (monthlyPaidRevenue / 1000000).toFixed(1) + 'M' : '62.4M')}
+              {monthlyPaidRevenue > 0 ? `${(monthlyPaidRevenue / 1000000).toFixed(1)}M` : '0 ₫'}
             </span>
-            {monthlyPaidRevenue > 0 || !isZeroSandbox ? (
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200 flex items-center gap-1">
+            {revenueMoMPercent != null ? (
+              <span className={`text-xs font-bold px-2 py-0.5 rounded-lg border flex items-center gap-1 ${
+                revenueMoMPercent >= 0
+                  ? 'text-emerald-600 bg-emerald-50 border-emerald-200'
+                  : 'text-rose-600 bg-rose-50 border-rose-200'
+              }`}>
                 <ArrowUpRight className="w-3.5 h-3.5" />
-                <span>+6.8% MoM</span>
+                <span>{revenueMoMPercent >= 0 ? `+${revenueMoMPercent}%` : `${revenueMoMPercent}%`} MoM</span>
               </span>
             ) : (
               <span className="text-xs font-bold text-slate-500 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-200">
-                0% MoM
+                {staffPaidInvoices.length} HĐ đã thu
               </span>
             )}
           </div>
           <p className="text-[11px] text-slate-400">
-            {monthlyPaidRevenue > 0 || !isZeroSandbox ? 'Vượt mục tiêu tháng 6.4M' : 'Chưa có hóa đơn thực thu'}
+            {monthlyPaidRevenue > 0
+              ? `Thực thu: ${monthlyPaidRevenue.toLocaleString('vi-VN')} ₫`
+              : 'Chưa có hóa đơn thực thu trong kỳ'}
           </p>
         </div>
 
@@ -374,16 +399,12 @@ export default function StaffDashboard() {
                 <TrendingUp className="w-4 h-4 text-indigo-600" />
                 <span>Dòng Tiền & Tăng Trưởng Doanh Thu Chuỗi</span>
               </h2>
-              <p className="text-xs text-slate-400 mt-0.5">Doanh thu thực tế so với mục tiêu theo từng tháng (Đơn vị: VNĐ)</p>
+              <p className="text-xs text-slate-400 mt-0.5">Doanh thu thực thu theo từng tháng (Đơn vị: VNĐ)</p>
             </div>
             <div className="flex items-center gap-3 text-xs">
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded-md bg-indigo-600" />
                 <span className="font-semibold text-slate-600">Thực thu</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-0.5 bg-slate-300" />
-                <span className="font-semibold text-slate-400">Chỉ tiêu</span>
               </div>
             </div>
           </div>

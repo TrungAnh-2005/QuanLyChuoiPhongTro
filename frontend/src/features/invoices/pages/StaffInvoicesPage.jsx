@@ -242,12 +242,13 @@ export default function StaffInvoicesPage({ forcedTab }) {
         if (!matchesSelected) return;
       }
 
-      const depCode = c.depositInvoiceCode || `HD-COC-${String(c.roomNumber || 'P101').replace(/^P\.?/i, '')}`;
+      const depCode = c.depositInvoiceCode || `HD-COC-${String(c.roomNumber || c.id || '').replace(/^P\.?/i, '')}`;
       const isPaid = !!c.depositPaid;
+      const depositValue = Number(c.depositAmount ?? c.deposit ?? 0);
       list.push({
         id: `deposit-${c.id || c.contractCode}`,
         code: depCode,
-        room: c.roomNumber || 'P.101',
+        room: c.roomNumber || '—',
         house: c.houseName || 'Cơ sở quản lý',
         houseCode: c.houseCode,
         tenant: c.tenantName || 'Khách thuê',
@@ -260,8 +261,8 @@ export default function StaffInvoicesPage({ forcedTab }) {
         water: 0,
         serviceFee: 0,
         service: 0,
-        depositAmount: c.depositAmount || c.deposit || 3500000,
-        total: c.depositAmount || c.deposit || 3500000,
+        depositAmount: depositValue,
+        total: depositValue,
         status: isPaid ? 'PAID' : 'UNPAID',
         paidAt: c.depositPaidAt || (isPaid ? 'Đã thu khi ký HĐ' : null),
         paidMethod: c.depositPaymentMethod || 'VIETQR',
@@ -705,7 +706,7 @@ export default function StaffInvoicesPage({ forcedTab }) {
                             </span>
                           ) : (
                             <span className="text-slate-600 font-medium text-[11px]">
-                              Kỳ {inv.month || 'Tháng 09/2026'}
+                              {inv.month ? `Kỳ ${inv.month}` : '—'}
                             </span>
                           )}
                         </td>

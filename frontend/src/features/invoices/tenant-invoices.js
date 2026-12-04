@@ -1,6 +1,56 @@
 const sameId = (left, right) => left != null && right != null && String(left) === String(right);
 const belongsToTenant = (record, tenant) => sameId(record?.tenantId, tenant?.id);
 
+function parseTimestamp(value) {
+  if (!value) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.getTime();
+  }
+  if (Array.isArray(value) && value.length >= 3) {
+    const [year, month, day, hour = 0, minute = 0, second = 0] = value;
+    const parsed = new Date(year, month - 1, day, hour, minute, second).getTime();
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  const parsed = new Date(value).getTime();
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function getPeriodRank(record) {
+  const match = String(record?.monthKey || '').match(/^(\d{4})-(\d{2})$/);
+  if (match) return Number(match[1]) * 100 + Number(match[2]);
+  if (record?.year != null && record?.month != null) {
+    const year = Number(record.year);
+    const month = Number(record.month);
+    if (Number.isInteger(year) && Number.isInteger(month)) return year * 100 + month;
+  }
+  return 0;
+}
+
+function getNumericId(record) {
+  const num = Number(record?.sortId ?? record?.id);
+  return Number.isFinite(num) ? num : 0;
+}
+
+function compareInvoicesNewestFirst(left, right) {
+  const leftTime = parseTimestamp(left.createdAt ?? left.paidAt);
+  const rightTime = parseTimestamp(right.createdAt ?? right.paidAt);
+  if (leftTime != null && rightTime != null && leftTime !== rightTime) {
+    return rightTime - leftTime;
+  }
+  if ((leftTime != null) !== (rightTime != null)) {
+    return rightTime != null ? 1 : -1;
+  }
+
+  const periodDiff = getPeriodRank(right) - getPeriodRank(left);
+  if (periodDiff !== 0) return periodDiff;
+
+  if (left.invoiceType !== right.invoiceType) {
+    return left.invoiceType === 'MONTHLY' ? -1 : 1;
+  }
+
+  return getNumericId(right) - getNumericId(left);
+}
+
 export function selectTenantInvoices(invoices, contracts, tenant, activeContracts = []) {
   if (tenant?.id == null) return [];
 
@@ -22,6 +72,7 @@ export function selectTenantInvoices(invoices, contracts, tenant, activeContract
 
   return [...monthly, ...deposits.map(contract => ({
     id: `deposit-${contract.id}`,
+    sortId: contract.id,
     code: contract.depositInvoiceCode || `COC-${contract.contractCode || contract.id}`,
     room: contract.roomNumber,
     house: contract.houseName || contract.houseCode,
@@ -30,8 +81,9 @@ export function selectTenantInvoices(invoices, contracts, tenant, activeContract
     total: Number(contract.depositAmount),
     status: 'PAID',
     paidAt: contract.depositPaidAt,
+    createdAt: contract.depositPaidAt || contract.createdAt || contract.startDate || null,
     invoiceType: 'DEPOSIT',
-  }))];
+  }))].sort(compareInvoicesNewestFirst);
 }
 
 export const isInvoicePayable = invoice => invoice.invoiceType !== 'DEPOSIT'

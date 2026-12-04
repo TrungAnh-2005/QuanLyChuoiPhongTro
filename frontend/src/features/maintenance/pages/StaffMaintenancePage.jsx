@@ -10,12 +10,12 @@ import { MAINTENANCE_CATEGORIES as CATEGORIES } from '../maintenance.categories.
 import { buildMaintenanceItems } from '../maintenance.queue.js';
 
 const DEFAULT_TICKET = {
-  room: 'P.101',
+  room: '',
   category: '',
   issue: '',
   tenant: 'Quản lý cơ sở',
   priority: 'MEDIUM',
-  imageUrl: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=600&auto=format&fit=crop',
+  imageUrl: '',
 };
 
 export default function StaffMaintenancePage() {
@@ -54,9 +54,9 @@ export default function StaffMaintenancePage() {
   const [disputeActionError, setDisputeActionError] = useState('');
   const [newTicket, setNewTicket] = useState(DEFAULT_TICKET);
   const [staffForm, setStaffForm] = useState({
-    technicianName: 'Nguyễn Văn Hùng',
-    technicianPhone: '0988.112.233',
-    cost: 150000,
+    technicianName: '',
+    technicianPhone: '',
+    cost: 0,
     costBearer: 'LANDLORD',
     addToInvoice: true,
     status: 'IN_PROGRESS',
@@ -121,9 +121,9 @@ export default function StaffMaintenancePage() {
   const openAssignModal = (ticket) => {
     setAssignModal(ticket);
     setStaffForm({
-      technicianName: ticket.resolvedTechnician || 'Nguyễn Văn Hùng',
-      technicianPhone: ticket.resolvedTechPhone || '0988.112.233',
-      cost: Number(ticket.cost || 0) || 150000,
+      technicianName: ticket.resolvedTechnician || '',
+      technicianPhone: ticket.resolvedTechPhone || '',
+      cost: Number(ticket.cost || 0),
       costBearer: ticket.costBearer || 'LANDLORD',
       status: ticket.status || 'IN_PROGRESS',
       addToInvoice: true,

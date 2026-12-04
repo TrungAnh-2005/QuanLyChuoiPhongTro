@@ -134,26 +134,26 @@ export default function TenantsPage() {
     // 1. Lấy từ roomMembers (chứa cả người ký HĐ và bạn ở ghép)
     (roomMembers || []).filter((m) => m.status !== 'MOVED_OUT').forEach((m) => {
       const matchRoom = (rooms || []).find((r) => r.number === m.roomNumber && (!m.houseCode || r.houseCode === m.houseCode));
-      const hCode = m.houseCode || matchRoom?.houseCode || 'CS-01';
-      const hName = m.house || matchRoom?.house || (hCode === 'CS-02' ? 'Nhà Trọ Bách Khoa - Cơ Sở 2' : 'Nhà Trọ Cầu Giấy - Cơ Sở 1');
+      const hCode = m.houseCode || matchRoom?.houseCode || '';
+      const hName = m.house || matchRoom?.house || hCode || 'Chưa xác định cơ sở';
       const key = `${m.roomNumber}_${m.fullName}_${hCode}`;
       map.set(key, {
         id: m.id,
         fullName: m.fullName,
-        phone: m.phone || '0987.654.321',
+        phone: m.phone || '',
         email: m.email || '',
-        cccd: m.cccd || '001201012345',
-        maskedCccd: m.maskedCccd || (m.cccd ? m.cccd.slice(0, 8) + '****' : '00120101****'),
+        cccd: m.cccd || '',
+        maskedCccd: m.maskedCccd || (m.cccd ? m.cccd.slice(0, 8) + '****' : 'Chưa cập nhật'),
         roomNumber: m.roomNumber,
         houseCode: hCode,
         house: hName,
-        roleInRoom: m.roleInRoom || (m.fullName.includes('Bạn cùng phòng') ? 'MEMBER' : 'REPRESENTATIVE'),
+        roleInRoom: m.roleInRoom || 'MEMBER',
         temporaryResidenceStatus: m.temporaryResidenceStatus || 'PENDING_REGISTRATION',
-        issueDate: m.issueDate || '20/04/2021',
-        issuePlace: m.issuePlace || 'Cục Cảnh sát QLHC về TTXH',
-        permanentAddress: m.permanentAddress || 'Hà Nội',
-        cccdFrontUrl: m.cccdFrontUrl || 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=600&auto=format&fit=crop',
-        cccdBackUrl: m.cccdBackUrl || 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=600&auto=format&fit=crop',
+        issueDate: m.issueDate || '',
+        issuePlace: m.issuePlace || '',
+        permanentAddress: m.permanentAddress || '',
+        cccdFrontUrl: m.cccdFrontUrl || '',
+        cccdBackUrl: m.cccdBackUrl || '',
         status: 'ACTIVE'
       });
     });
@@ -161,27 +161,27 @@ export default function TenantsPage() {
     // 2. Bổ sung các tenants đang ACTIVE chưa có trong roomMembers
     (tenants || []).filter((t) => t.status === 'ACTIVE' && t.room).forEach((t) => {
       const matchRoom = (rooms || []).find((r) => r.number === t.room);
-      const hCode = t.houseCode || matchRoom?.houseCode || 'CS-01';
-      const hName = t.house || matchRoom?.house || 'Nhà Trọ Cầu Giấy - Cơ Sở 1';
+      const hCode = t.houseCode || matchRoom?.houseCode || '';
+      const hName = t.house || matchRoom?.house || hCode || 'Chưa xác định cơ sở';
       const key = `${t.room}_${t.fullName}_${hCode}`;
       if (!map.has(key)) {
         map.set(key, {
           id: `T-${t.id}`,
           fullName: t.fullName,
-          phone: t.phone,
-          email: t.email,
-          cccd: t.cccd,
-          maskedCccd: t.cccd ? t.cccd.slice(0, 8) + '****' : '00120101****',
+          phone: t.phone || '',
+          email: t.email || '',
+          cccd: t.cccd || '',
+          maskedCccd: t.cccd ? t.cccd.slice(0, 8) + '****' : 'Chưa cập nhật',
           roomNumber: t.room,
           houseCode: hCode,
           house: hName,
           roleInRoom: 'REPRESENTATIVE',
           temporaryResidenceStatus: t.temporaryResidenceStatus || 'PENDING_REGISTRATION',
-          issueDate: '20/04/2021',
-          issuePlace: 'Cục Cảnh sát QLHC về TTXH',
-          permanentAddress: 'Hà Nội',
-          cccdFrontUrl: t.cccdFrontUrl || 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=600&auto=format&fit=crop',
-          cccdBackUrl: t.cccdBackUrl || 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=600&auto=format&fit=crop',
+          issueDate: t.issueDate || '',
+          issuePlace: t.issuePlace || '',
+          permanentAddress: t.permanentAddress || t.hometown || t.address || '',
+          cccdFrontUrl: t.cccdFrontUrl || '',
+          cccdBackUrl: t.cccdBackUrl || '',
           status: 'ACTIVE'
         });
       }
@@ -1092,7 +1092,11 @@ export default function TenantsPage() {
 
               <span className="px-3 py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs">
                 <Building2 className="w-3.5 h-3.5" />
-                Cơ Sở Hiện Tại: CS-01 (Cầu Giấy)
+                {residentFacilityFilter !== 'ALL'
+                  ? `Cơ Sở: ${staffManageableHouses.find((h) => h.code === residentFacilityFilter)?.shortName || residentFacilityFilter}`
+                  : staffManageableHouses.length === 1
+                  ? `Cơ Sở: ${staffManageableHouses[0].shortName || staffManageableHouses[0].code}`
+                  : `Đang quản lý: ${staffManageableHouses.length} cơ sở`}
               </span>
             </div>
           </div>
