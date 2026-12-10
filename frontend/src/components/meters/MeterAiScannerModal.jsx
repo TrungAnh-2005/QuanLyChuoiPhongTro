@@ -52,16 +52,32 @@ export default function MeterAiScannerModal({
       id: idx + 1,
       roomId: idx + 1,
       room: typeof r === 'string' ? r : r.room,
-      houseCode: typeof r === 'object' && r.houseCode ? r.houseCode : 'CS-01',
-      house: typeof r === 'object' && r.house ? r.house : 'Nhà Trọ Cầu Giấy - Cơ Sở 1',
-      floor: typeof r === 'object' && r.floor ? r.floor : 'Tầng 1',
-      tenant: typeof r === 'object' && r.tenant ? r.tenant : 'Khách Đang Thuê',
-      oldElec: typeof r === 'object' && r.oldElec !== undefined ? r.oldElec : (currentMetersData?.[r]?.elecOld ?? 1200),
-      oldWater: typeof r === 'object' && r.oldWater !== undefined ? r.oldWater : (currentMetersData?.[r]?.waterOld ?? 35),
+      houseCode: typeof r === 'object' && r.houseCode ? r.houseCode : '',
+      house: typeof r === 'object' && r.house ? r.house : '',
+      floor: typeof r === 'object' && r.floor ? r.floor : '',
+      tenant: typeof r === 'object' && r.tenant ? r.tenant : '',
+      oldElec: typeof r === 'object' && r.oldElec !== undefined ? r.oldElec : (currentMetersData?.[r]?.elecOld ?? 0),
+      oldWater: typeof r === 'object' && r.oldWater !== undefined ? r.oldWater : (currentMetersData?.[r]?.waterOld ?? 0),
       recorded: typeof r === 'object' ? !!r.recorded : !!currentMetersData?.[r]?.closed,
       paid: typeof r === 'object' ? !!r.paid : !!currentMetersData?.[r]?.isPaid
     }));
   }, [allRooms, rooms, currentMetersData]);
+
+  const houseFilterOptions = useMemo(() => {
+    const map = new Map();
+    fullRoomsList.forEach((r) => {
+      if (!r.houseCode) return;
+      if (!map.has(r.houseCode)) {
+        map.set(r.houseCode, {
+          code: r.houseCode,
+          label: r.house ? `${r.houseCode}: ${r.house}` : r.houseCode,
+          count: 0,
+        });
+      }
+      map.get(r.houseCode).count += 1;
+    });
+    return [...map.values()];
+  }, [fullRoomsList]);
 
   // Danh sách phòng hiển thị theo bộ lọc cơ sở & trạng thái
   const availableRoomsForModal = useMemo(() => {
@@ -99,8 +115,8 @@ export default function MeterAiScannerModal({
   const isClosed = Boolean(currentRoomObj?.recorded || currentRoomObj?.paid);
 
   // Chỉ số cũ (cho phép xem và chỉnh sửa để tính đúng mức tiêu thụ)
-  const defaultElecOld = currentRoomObj?.oldElec !== undefined ? currentRoomObj.oldElec : (currentMetersData?.[selectedRoom]?.elecOld ?? 1200);
-  const defaultWaterOld = currentRoomObj?.oldWater !== undefined ? currentRoomObj.oldWater : (currentMetersData?.[selectedRoom]?.waterOld ?? 35);
+  const defaultElecOld = currentRoomObj?.oldElec !== undefined ? currentRoomObj.oldElec : (currentMetersData?.[selectedRoom]?.elecOld ?? 0);
+  const defaultWaterOld = currentRoomObj?.oldWater !== undefined ? currentRoomObj.oldWater : (currentMetersData?.[selectedRoom]?.waterOld ?? 0);
   const [elecOld, setElecOld] = useState(defaultElecOld);
   const [waterOld, setWaterOld] = useState(defaultWaterOld);
 
@@ -141,8 +157,8 @@ export default function MeterAiScannerModal({
   // Cập nhật khi đổi phòng
   useEffect(() => {
     if (currentRoomObj) {
-      setElecOld(currentRoomObj.oldElec ?? 1200);
-      setWaterOld(currentRoomObj.oldWater ?? 35);
+      setElecOld(currentRoomObj.oldElec ?? 0);
+      setWaterOld(currentRoomObj.oldWater ?? 0);
       setElecResult(null);
       setWaterResult(null);
       setElecError(null);
@@ -604,9 +620,11 @@ export default function MeterAiScannerModal({
                         className="bg-transparent font-extrabold text-purple-800 focus:outline-none cursor-pointer text-xs"
                       >
                         <option value="ALL">🏢 Tất Cả Cơ Sở ({fullRoomsList.length} phòng)</option>
-                        <option value="CS-01">CS-01: Cầu Giấy ({fullRoomsList.filter(r => r.houseCode === 'CS-01').length} phòng)</option>
-                        <option value="CS-02">CS-02: Bách Khoa ({fullRoomsList.filter(r => r.houseCode === 'CS-02').length} phòng)</option>
-                        <option value="CS-03">CS-03: Đống Đa ({fullRoomsList.filter(r => r.houseCode === 'CS-03').length} phòng)</option>
+                        {houseFilterOptions.map((house) => (
+                          <option key={house.code} value={house.code}>
+                            {house.label} ({house.count} phòng)
+                          </option>
+                        ))}
                       </select>
                     </div>
 

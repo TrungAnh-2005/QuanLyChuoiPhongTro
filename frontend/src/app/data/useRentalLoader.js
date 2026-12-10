@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../shared/api/client.js';
 import { data, camel } from '../../shared/utils/data.js';
 import { initial, resources } from './resources.js';
+import { selectTenantResidency } from '../../features/tenants/tenant-residency.js';
 
 export function useRentalLoader({ user, testMode, setState, setDrafts }) {
   const [loading, setLoading] = useState(false);
@@ -56,13 +57,16 @@ export function useRentalLoader({ user, testMode, setState, setDrafts }) {
     if (!readingsBatchLoaded) {
       let targetRooms = next.rooms;
       if (isTenant) {
-        const myTenant = next.tenants.find(t => (t.email && t.email === user?.email) || t.fullName === user?.fullName);
-        const myRoomIds = new Set(
-          next.contracts
-            .filter(c => c.status === 'ACTIVE' && (c.tenantId === myTenant?.id || next.roomMembers.some(m => m.contractId === c.id && m.tenantId === myTenant?.id && m.status !== 'MOVED_OUT')))
-            .map(c => c.roomId)
-        );
-        targetRooms = next.rooms.filter(r => myRoomIds.has(r.id));
+        const { activeContracts } = selectTenantResidency({
+          user,
+          tenants: next.tenants,
+          contracts: next.contracts,
+          roomMembers: next.roomMembers,
+          rooms: next.rooms,
+          boardingHouses: next.boardingHouses,
+        });
+        const myRoomIds = new Set(activeContracts.map(c => String(c.roomId)));
+        targetRooms = next.rooms.filter(r => myRoomIds.has(String(r.id)));
       } else {
         targetRooms = next.rooms.filter(r => r.status === 'OCCUPIED');
       }

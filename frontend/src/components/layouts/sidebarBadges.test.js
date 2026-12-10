@@ -94,6 +94,8 @@ test('staff sidebar badges stay scoped to managed houses and match pending room 
 
 test('tenant sidebar badges count only the signed-in tenant pending actions', () => {
   const user = { id: 9, role: 'TENANT', fullName: 'Nguyen Van An' };
+  const futureDeadline = new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString();
+  const pastDeadline = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
   const badges = getSidebarBadges({
     role: 'TENANT',
     user,
@@ -109,6 +111,12 @@ test('tenant sidebar badges count only the signed-in tenant pending actions', ()
       roomRequests: [
         { id: 1, type: 'RENT', tenantId: 201, status: 'HOLDING' },
         { id: 2, type: 'CHECKOUT', targetRoomId: 101, targetRoom: 'P.101', status: 'WAITING_ROOMMATES', roommateVotes: [] },
+      ],
+      readings: [
+        { id: 10, roomId: 101, meterType: 'ELECTRICITY', readingDate: '2026-11-01', confirmationStatus: 'PENDING', autoConfirmAt: futureDeadline },
+        { id: 11, roomId: 101, meterType: 'WATER', readingDate: '2026-11-01', confirmationStatus: 'PENDING', autoConfirmAt: futureDeadline },
+        { id: 12, roomId: 101, meterType: 'ELECTRICITY', readingDate: '2026-10-01', confirmationStatus: 'PENDING', autoConfirmAt: pastDeadline },
+        { id: 13, roomId: 202, meterType: 'ELECTRICITY', readingDate: '2026-11-01', confirmationStatus: 'PENDING', autoConfirmAt: futureDeadline },
       ],
       meterDisputes: [
         { id: 3, tenantId: 201, roomId: 101, status: 'PENDING' },
@@ -131,6 +139,27 @@ test('tenant sidebar badges count only the signed-in tenant pending actions', ()
     '/rooms': { count: 1, tone: 'amber' },
     '/meters': { count: 1, tone: 'amber' },
     '/invoices': { count: 1, tone: 'rose' },
-    '/maintenance': { count: 1, tone: 'amber' },
+    '/maintenance': { count: 2, tone: 'amber' },
+  });
+});
+
+test('roommate sidebar badges count unpaid invoices linked to their active shared contract', () => {
+  const badges = getSidebarBadges({
+    role: 'TENANT',
+    user: { id: 12, role: 'TENANT', fullName: 'Tran Roommate' },
+    residency: {
+      currentTenant: { id: 202, fullName: 'Tran Roommate' },
+      activeContracts: [{ id: 301, roomId: 101, roomNumber: 'P.101', tenantId: 201, status: 'ACTIVE' }],
+    },
+    data: {
+      allInvoices: [
+        { id: 5, contractId: 301, tenantId: 201, status: 'UNPAID' },
+        { id: 6, contractId: 999, tenantId: 999, status: 'UNPAID' },
+      ],
+    },
+  });
+
+  assert.deepEqual(badges, {
+    '/invoices': { count: 1, tone: 'rose' },
   });
 });
