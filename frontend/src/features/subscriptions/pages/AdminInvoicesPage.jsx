@@ -10,7 +10,8 @@ import {
   Check,
   FileText,
   X,
-  Crown
+  Crown,
+  Download
 } from 'lucide-react';
 import { useData } from '../../../shared/data/RentalDataContext';
 import Modal from '../../../components/shared/Modal';
@@ -26,7 +27,8 @@ export default function AdminSaasInvoicesPage() {
   } = useData();
 
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'PAID' | 'UNPAID'
+  const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'PAID' | 'UNPAID' | 'OVERDUE'
+  const [filterPeriod, setFilterPeriod] = useState('ALL');
   const [selectedSaasVat, setSelectedSaasVat] = useState(null);
   const [showAddSaasModal, setShowAddSaasModal] = useState(false);
   const [creatingInvoice, setCreatingInvoice] = useState(false);
@@ -44,6 +46,17 @@ export default function AdminSaasInvoicesPage() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const isOverdueInvoice = (inv) => {
+    if (inv.status === 'PAID') return false;
+    if (inv.status === 'OVERDUE') return true;
+    return Boolean(inv.dueDate && String(inv.dueDate).slice(0, 10) < todayIso);
+  };
+
+  const uniquePeriods = Array.from(
+    new Set(saasInvoices.map(inv => inv.period).filter(Boolean))
+  ).sort().reverse();
+
   const landlordsById = new Map(landlords.map(landlord => [String(landlord.id), landlord]));
   const filteredInvoices = saasInvoices.map(inv => {
     const landlord = landlordsById.get(String(inv.landlordId));
@@ -58,9 +71,35 @@ export default function AdminSaasInvoicesPage() {
       (inv.landlordName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (inv.landlordPhone || '').includes(searchTerm);
     const matchStatus =
-      filterStatus === 'ALL' || inv.status === filterStatus;
-    return matchSearch && matchStatus;
+      filterStatus === 'ALL'
+        ? true
+        : filterStatus === 'OVERDUE'
+          ? isOverdueInvoice(inv)
+          : inv.status === filterStatus;
+    const matchPeriod = filterPeriod === 'ALL' || inv.period === filterPeriod;
+    return matchSearch && matchStatus && matchPeriod;
   });
+
+  const handleExportCsv = () => {
+    const headers = ['Mã hóa đơn', 'Chủ trọ', 'SĐT', 'Gói cước', 'Kỳ cước', 'Số tiền (VNĐ)', 'Hạn đóng', 'Trạng thái'];
+    const rows = filteredInvoices.map(inv => [
+      inv.code || '',
+      inv.landlordName || '',
+      inv.landlordPhone || '',
+      inv.packageName || inv.packageCode || '',
+      inv.period || '',
+      Number(inv.amount || 0),
+      inv.dueDate || '',
+      inv.status || ''
+    ].map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','));
+    const blob = new Blob([`\uFEFF${headers.join(',')}\n${rows.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `hoa-don-saas-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
 
   const totalCollected = saasInvoices
     .filter((s) => s.status === 'PAID')
@@ -95,13 +134,24 @@ export default function AdminSaasInvoicesPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setShowAddSaasModal(true)}
-          className="flex items-center justify-center gap-2 px-5 py-3 btn-press flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs sm:text-sm font-bold rounded-2xl shadow-md shadow-indigo-600/20 transition-all shrink-0 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Xuất Hóa Đơn Cước Mới</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <button
+            type="button"
+            disabled={filteredInvoices.length === 0}
+            onClick={handleExportCsv}
+            className="btn-press inline-flex items-center justify-center gap-2 px-4 py-3 bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs sm:text-sm font-bold rounded-2xl transition-all cursor-pointer disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" />
+            <span>Xuất CSV</span>
+          </button>
+          <button
+            onClick={() => setShowAddSaasModal(true)}
+            className="btn-press inline-flex items-center justify-center gap-2 px-5 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs sm:text-sm font-bold rounded-2xl shadow-md shadow-indigo-600/20 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4 stroke-[3]" />
+            <span>Xuất Hóa Đơn Cước Mới</span>
+          </button>
+        </div>
       </div>
 
       {/* Top 3 KPI Cards */}
@@ -183,14 +233,28 @@ export default function AdminSaasInvoicesPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-auto">
-            {['ALL', 'UNPAID', 'PAID'].map((st) => (
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            {uniquePeriods.length > 0 && (
+              <select
+                value={filterPeriod}
+                onChange={(e) => setFilterPeriod(e.target.value)}
+                className="bg-white border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:border-purple-500 cursor-pointer"
+              >
+                <option value="ALL">Mọi kỳ cước</option>
+                {uniquePeriods.map(p => (
+                  <option key={p} value={p}>Kỳ {p}</option>
+                ))}
+              </select>
+            )}
+            {['ALL', 'UNPAID', 'OVERDUE', 'PAID'].map((st) => (
               <button
                 key={st}
                 onClick={() => setFilterStatus(st)}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                   filterStatus === st
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? st === 'OVERDUE'
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'bg-indigo-600 text-white shadow-sm'
                     : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
                 }`}
               >
@@ -198,6 +262,8 @@ export default function AdminSaasInvoicesPage() {
                   ? 'Tất Cả'
                   : st === 'UNPAID'
                   ? 'Chờ Nộp Cước'
+                  : st === 'OVERDUE'
+                  ? 'Quá Hạn'
                   : 'Đã Thu Tiền'}
               </button>
             ))}

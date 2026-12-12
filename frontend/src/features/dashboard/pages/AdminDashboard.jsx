@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Users,
@@ -64,18 +64,37 @@ export default function AdminDashboard() {
   // 2. Thống kê Cơ sở chuỗi trọ toàn sàn
   const totalHouses = housesList.length;
   const activeHouses = (housesList || []).filter((h) => h.status === 'ACTIVE' || !h.status).length;
+  const pendingHousesCount = (housesList || []).filter((h) => h.status === 'PENDING_APPROVAL').length;
 
   // 3. Thống kê Doanh thu Cước dịch vụ SaaS
   const paidSaasInvoices = (saasInvoices || []).filter((inv) => inv.status === 'PAID');
-  const unpaidSaasInvoices = (saasInvoices || []).filter((inv) => inv.status === 'UNPAID');
+  const unpaidSaasInvoices = (saasInvoices || []).filter((inv) => inv.status === 'UNPAID' || inv.status === 'OVERDUE');
   const totalSaasRevenue = paidSaasInvoices.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
   const saasRevenueFormatted = `${totalSaasRevenue.toLocaleString('vi-VN')} ₫`;
   const onlineServices = microservices.filter(service => service.status === 'UP').length;
+  const downServicesCount = microservices.length - onlineServices;
 
-  // 4. Dữ liệu biểu đồ cước SaaS
+  const actionItems = [
+    pendingHousesCount > 0 && { label: `${pendingHousesCount} cơ sở chờ duyệt`, to: '/admin/houses', tone: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100' },
+    pendingKycCount > 0 && { label: `${pendingKycCount} hồ sơ KYC chờ duyệt`, to: '/admin/landlords', tone: 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100' },
+    unpaidSaasInvoices.length > 0 && { label: `${unpaidSaasInvoices.length} hóa đơn SaaS chưa thu`, to: '/admin/saas-invoices', tone: 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100' },
+    downServicesCount > 0 && { label: `${downServicesCount} dịch vụ đang DOWN`, to: '/admin/system', tone: 'bg-rose-100 text-rose-900 border-rose-300 hover:bg-rose-200' },
+  ].filter(Boolean);
+
+  // 4. Dữ liệu biểu đồ cước SaaS theo năm
   const currentYear = new Date().getFullYear();
+  const availableYears = useMemo(() => {
+    const years = new Set([currentYear, currentYear - 1]);
+    paidSaasInvoices.forEach(inv => {
+      const y = Number(String(inv.paidAt || '').slice(0, 4));
+      if (y >= 2020 && y <= 2100) years.add(y);
+    });
+    return Array.from(years).sort((a, b) => b - a);
+  }, [paidSaasInvoices, currentYear]);
+  const [selectedYear, setSelectedYear] = useState(currentYear);
+
   const saasRevenueChartData = Array.from({ length: 12 }, (_, index) => {
-    const monthKey = `${currentYear}-${String(index + 1).padStart(2, '0')}`;
+    const monthKey = `${selectedYear}-${String(index + 1).padStart(2, '0')}`;
     const revenue = paidSaasInvoices
       .filter(invoice => invoice.paidAt?.startsWith(monthKey))
       .reduce((sum, invoice) => sum + (Number(invoice.amount) || 0), 0);
@@ -165,6 +184,28 @@ export default function AdminDashboard() {
           </Link>
         </div>
       </div>
+
+      {/* Action Center: Việc cần Admin xử lý ngay */}
+      {actionItems.length > 0 && (
+        <div className="bento-card p-4 sm:p-5 bg-gradient-to-r from-amber-50/70 via-white to-rose-50/60 border border-amber-200/80 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs font-extrabold text-slate-900">
+            <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+            <span>Việc cần Admin xử lý ngay:</span>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            {actionItems.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-colors inline-flex items-center gap-1 ${item.tone}`}
+              >
+                <span>{item.label}</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 4 Stat Bento Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -272,10 +313,20 @@ export default function AdminDashboard() {
                 <span>Dòng Tiền Cước Bản Quyền & Tăng Trưởng Gói SaaS</span>
               </h2>
               <p className="text-xs text-slate-400 mt-0.5">
-                Cước phần mềm đã thu theo tháng trong năm {currentYear} (VNĐ)
+                Cước phần mềm đã thu theo tháng trong năm {selectedYear} (VNĐ)
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs">
+              <select
+                value={selectedYear}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                aria-label="Chọn năm báo cáo doanh thu SaaS"
+                className="bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer"
+              >
+                {availableYears.map(year => (
+                  <option key={year} value={year}>Năm {year}</option>
+                ))}
+              </select>
               <div className="flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded-md bg-indigo-600" />
                 <span className="font-semibold text-slate-600">Thực thu SaaS</span>

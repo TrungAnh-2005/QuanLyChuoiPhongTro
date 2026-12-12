@@ -18,12 +18,16 @@ import {
   Lock
 } from 'lucide-react';
 import { useData } from '../../../shared/data/RentalDataContext';
+import Modal from '../../../components/shared/Modal';
 
 export default function AdminHousesPage() {
-  const { landlords = [], boardingHouses: housesList = [], approveBoardingHouse, deleteBoardingHouse, updateBoardingHouse } = useData();
+  const { landlords = [], boardingHouses: housesList = [], approveBoardingHouse, deleteBoardingHouse, updateBoardingHouse, addAuditLog } = useData();
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'ACTIVE'
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'ACTIVE' | 'LOCKED'
   const [toastMessage, setToastMessage] = useState(null);
+  const [houseActionModal, setHouseActionModal] = useState(null); // { mode: 'REJECT' | 'LOCK' | 'UNLOCK', house }
+  const [actionReason, setActionReason] = useState('');
+  const [actionSubmitting, setActionSubmitting] = useState(false);
 
   // Expanded landlords state (key: landlord identifier -> boolean)
   const [expandedLandlords, setExpandedLandlords] = useState({});
@@ -42,54 +46,55 @@ export default function AdminHousesPage() {
     }
   };
 
-  const handleRejectHouse = async (house) => {
-    if (!window.confirm(`Xác nhận từ chối và xóa hồ sơ cơ sở ${house.code}?`)) return;
-    try {
-      await deleteBoardingHouse(house.id);
-      showToast(`Đã từ chối và xóa hồ sơ cơ sở ${house.code}.`);
-    } catch (error) {
-      showToast(error.message, 'WARNING');
-    }
+  const handleRejectHouse = (house) => {
+    setActionReason('');
+    setHouseActionModal({ mode: 'REJECT', house });
   };
 
-  const handleToggleLock = async (house) => {
-    const unlocking = house.status === 'LOCKED';
-    const action = unlocking ? 'mở khóa' : 'tạm khóa';
-    if (!window.confirm(`Xác nhận ${action} cơ sở ${house.code}?`)) return;
-    try {
-      await updateBoardingHouse(house.id, { status: unlocking ? 'ACTIVE' : 'LOCKED' });
-      showToast(`Đã ${action} cơ sở ${house.code}.`);
-    } catch (error) {
-      showToast(error.message, 'WARNING');
-    }
+  const handleToggleLock = (house) => {
+    setActionReason('');
+    setHouseActionModal({ mode: house.status === 'LOCKED' ? 'UNLOCK' : 'LOCK', house });
   };
 
-  // Base list of landlords with fallbacks if empty
-  const activeLandlords = useMemo(() => {
-    if (landlords && landlords.length > 0) return landlords;
-    return [
-      {
-        id: 1,
-        username: 'staff',
-        fullName: 'Lê Thị Thu Ngân',
-        email: 'staff@rental.vn',
-        phone: '0912.888.666',
-        packageCode: 'PRO',
-        subscriptionPackage: 'Gói Chuyên Nghiệp',
-        status: 'ACTIVE'
-      },
-      {
-        id: 2,
-        username: 'staff2',
-        fullName: 'Đàm Văn Táo',
-        email: 'staff2@rental.vn',
-        phone: '0988.777.999',
-        packageCode: 'BASIC',
-        subscriptionPackage: 'Gói Cơ Bản',
-        status: 'ACTIVE'
+  const handleConfirmHouseAction = async (e) => {
+    e.preventDefault();
+    if (!houseActionModal || actionSubmitting) return;
+    const { mode, house } = houseActionModal;
+    setActionSubmitting(true);
+    try {
+      const reason = actionReason.trim();
+      if (mode === 'REJECT') {
+        await deleteBoardingHouse(house.id);
+        if (addAuditLog) {
+          await addAuditLog({
+            action: 'REJECT_HOUSE',
+            target: house.code || String(house.id),
+            details: reason ? `Từ chối cơ sở ${house.name || house.code}: ${reason}` : `Từ chối cơ sở ${house.name || house.code}`
+          }).catch(() => {});
+        }
+        showToast(`Đã từ chối và xóa hồ sơ cơ sở ${house.code}.`);
+      } else {
+        const nextStatus = mode === 'UNLOCK' ? 'ACTIVE' : 'LOCKED';
+        await updateBoardingHouse(house.id, { status: nextStatus });
+        if (addAuditLog) {
+          await addAuditLog({
+            action: mode === 'UNLOCK' ? 'UNLOCK_HOUSE' : 'LOCK_HOUSE',
+            target: house.code || String(house.id),
+            details: reason ? `${mode === 'UNLOCK' ? 'Mở khóa' : 'Tạm khóa'} cơ sở ${house.code}: ${reason}` : `${mode === 'UNLOCK' ? 'Mở khóa' : 'Tạm khóa'} cơ sở ${house.code}`
+          }).catch(() => {});
+        }
+        showToast(`Đã ${mode === 'UNLOCK' ? 'mở khóa' : 'tạm khóa'} cơ sở ${house.code}.`);
       }
-    ];
-  }, [landlords]);
+      setHouseActionModal(null);
+      setActionReason('');
+    } catch (error) {
+      showToast(error.message, 'WARNING');
+    } finally {
+      setActionSubmitting(false);
+    }
+  };
+
+  const activeLandlords = useMemo(() => (Array.isArray(landlords) ? landlords : []), [landlords]);
 
   // Group houses by Landlord
   const landlordGroups = useMemo(() => {
@@ -163,6 +168,7 @@ export default function AdminHousesPage() {
   const totalHousesCount = housesList.length;
   const pendingCount = housesList.filter((h) => h.status === 'PENDING_APPROVAL').length;
   const activeCount = housesList.filter((h) => h.status === 'ACTIVE' || !h.status).length;
+  const lockedCount = housesList.filter((h) => h.status === 'LOCKED').length;
   const totalLandlordsCount = landlordGroups.length;
 
   // Auto-expand landlords that have pending houses or match search
@@ -199,6 +205,8 @@ export default function AdminHousesPage() {
               ? h.status === 'PENDING_APPROVAL'
               : statusFilter === 'ACTIVE'
               ? h.status === 'ACTIVE' || !h.status
+              : statusFilter === 'LOCKED'
+              ? h.status === 'LOCKED'
               : true;
 
           const matchHouseQuery =
@@ -383,6 +391,17 @@ export default function AdminHousesPage() {
             }`}
           >
             Đang Hoạt Động ({activeCount})
+          </button>
+          <button
+            onClick={() => setStatusFilter('LOCKED')}
+            className={`btn-press px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap flex items-center gap-1 cursor-pointer ${
+              statusFilter === 'LOCKED'
+                ? 'bg-white text-rose-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Lock className="w-3 h-3" />
+            <span>Đang Khóa ({lockedCount})</span>
           </button>
         </div>
 
@@ -675,6 +694,74 @@ export default function AdminHousesPage() {
           })
         )}
       </div>
+      {/* Modal Xác Nhận Từ Chối / Khóa / Mở Khóa Cơ Sở */}
+      <Modal
+        isOpen={Boolean(houseActionModal)}
+        onClose={() => !actionSubmitting && setHouseActionModal(null)}
+        maxWidth="max-w-md"
+      >
+        {houseActionModal && (
+          <form onSubmit={handleConfirmHouseAction} className="space-y-4 text-xs">
+            <div className="pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-extrabold text-slate-900">
+                {houseActionModal.mode === 'REJECT'
+                  ? `Từ chối & xóa cơ sở ${houseActionModal.house.code}`
+                  : houseActionModal.mode === 'LOCK'
+                    ? `Tạm khóa cơ sở ${houseActionModal.house.code}`
+                    : `Mở khóa cơ sở ${houseActionModal.house.code}`}
+              </h3>
+              <p className="text-slate-500 mt-1">
+                {houseActionModal.mode === 'REJECT'
+                  ? 'Hồ sơ cơ sở sẽ bị gỡ khỏi hàng chờ duyệt và ghi nhận vào nhật ký hệ thống.'
+                  : houseActionModal.mode === 'LOCK'
+                    ? 'Cơ sở bị tạm khóa sẽ ngừng hiển thị với khách tìm phòng mới.'
+                    : 'Cơ sở sẽ được khôi phục trạng thái hoạt động bình thường.'}
+              </p>
+            </div>
+
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Lý do {houseActionModal.mode === 'REJECT' ? '(khuyến nghị ghi rõ để chủ trọ biết)' : '(tùy chọn)'}
+              </label>
+              <textarea
+                rows={3}
+                value={actionReason}
+                onChange={(e) => setActionReason(e.target.value)}
+                placeholder="Nhập lý do xử lý..."
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-indigo-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={actionSubmitting}
+                onClick={() => setHouseActionModal(null)}
+                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-bold cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={actionSubmitting}
+                className={`px-4 py-2 rounded-xl text-white font-bold cursor-pointer disabled:opacity-60 ${
+                  houseActionModal.mode === 'UNLOCK'
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-rose-600 hover:bg-rose-700'
+                }`}
+              >
+                {actionSubmitting
+                  ? 'Đang xử lý...'
+                  : houseActionModal.mode === 'REJECT'
+                    ? 'Xác Nhận Từ Chối'
+                    : houseActionModal.mode === 'LOCK'
+                      ? 'Xác Nhận Tạm Khóa'
+                      : 'Xác Nhận Mở Khóa'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 }

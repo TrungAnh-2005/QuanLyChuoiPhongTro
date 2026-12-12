@@ -7,7 +7,9 @@ import {
   MessageSquare,
   CheckCircle2,
   Server,
-  Save
+  Save,
+  AlertTriangle,
+  ShieldCheck
 } from 'lucide-react';
 import { useData } from '../../../shared/data/RentalDataContext';
 
@@ -17,11 +19,44 @@ export default function AdminIntegrationsPage() {
     updateSystemIntegration
   } = useData();
 
-  const [activeTab, setActiveTab] = useState('vnpay'); // vnpay | momo | aiOcr | smtp | smsOtp
+  const [activeTab, setActiveTab] = useState('vnpay'); // vnpay | momo | sepay | aiOcr | smtp | smsOtp
   const [drafts, setDrafts] = useState({});
   const configs = { ...systemIntegrations, ...drafts };
   const [saving, setSaving] = useState(false);
   const [saveToast, setSaveToast] = useState(false);
+  const [validationError, setValidationError] = useState('');
+  const [checkResult, setCheckResult] = useState(null); // { ok: boolean, message: string }
+
+  const switchTab = (tab) => {
+    setActiveTab(tab);
+    setValidationError('');
+    setCheckResult(null);
+  };
+
+  const validateCurrentTab = () => {
+    const cur = configs[activeTab] || {};
+    if (cur.enabled === false) {
+      return { ok: true, message: 'Cấu hình đang ở trạng thái Tắt (không bắt buộc khóa API).' };
+    }
+    const missingCred =
+      (activeTab === 'vnpay' && (!String(cur.tmnCode || '').trim() || !String(cur.hashSecret || '').trim())) ||
+      (activeTab === 'momo' && (!String(cur.partnerCode || '').trim() || !String(cur.accessKey || '').trim() || !String(cur.secretKey || '').trim())) ||
+      (activeTab === 'sepay' && (!String(cur.apiKey || '').trim() || !String(cur.bank || '').trim() || !String(cur.accountNumber || '').trim())) ||
+      (activeTab === 'aiOcr' && !String(cur.apiKey || '').trim()) ||
+      (activeTab === 'smtp' && (!String(cur.host || '').trim() || !String(cur.fromEmail || '').trim())) ||
+      (activeTab === 'smsOtp' && (!String(cur.brandname || '').trim() || !String(cur.provider || '').trim()));
+
+    if (missingCred) {
+      return { ok: false, message: 'Vui lòng nhập đầy đủ khóa API / thông tin xác thực bắt buộc trước khi lưu cấu hình đang kích hoạt.' };
+    }
+    return { ok: true, message: 'Đầy đủ tham số bắt buộc — cấu hình hợp lệ và sẵn sàng lưu.' };
+  };
+
+  const handleCheckConfig = () => {
+    const res = validateCurrentTab();
+    setCheckResult(res);
+    setValidationError(res.ok ? '' : res.message);
+  };
 
   const handleFieldChange = (section, field, value) => {
     setDrafts((prev) => ({
@@ -36,20 +71,13 @@ export default function AdminIntegrationsPage() {
   const handleSave = async (e) => {
     e.preventDefault();
     if (saving) return;
+    setValidationError('');
+    setCheckResult(null);
     const cur = configs[activeTab] || {};
-    if (cur.enabled !== false) {
-      const missingCred =
-        (activeTab === 'vnpay' && (!String(cur.tmnCode || '').trim() || !String(cur.hashSecret || '').trim())) ||
-        (activeTab === 'momo' && (!String(cur.partnerCode || '').trim() || !String(cur.accessKey || '').trim() || !String(cur.secretKey || '').trim())) ||
-        (activeTab === 'sepay' && (!String(cur.apiKey || '').trim() || !String(cur.bank || '').trim() || !String(cur.accountNumber || '').trim())) ||
-        (activeTab === 'aiOcr' && !String(cur.apiKey || '').trim()) ||
-        (activeTab === 'smtp' && (!String(cur.host || '').trim() || !String(cur.fromEmail || '').trim())) ||
-        (activeTab === 'smsOtp' && (!String(cur.brandname || '').trim() || !String(cur.provider || '').trim()));
-
-      if (missingCred) {
-        alert('⚠️ Vui lòng nhập đầy đủ khóa API / thông tin xác thực bắt buộc trước khi lưu cấu hình đang kích hoạt!');
-        return;
-      }
+    const validation = validateCurrentTab();
+    if (!validation.ok) {
+      setValidationError(validation.message);
+      return;
     }
     setSaving(true);
     try {
@@ -57,6 +85,7 @@ export default function AdminIntegrationsPage() {
       setSaveToast(true);
       setTimeout(() => setSaveToast(false), 3500);
     } catch (error) {
+      setValidationError(error.message || 'Không thể lưu cấu hình tích hợp.');
       window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
     } finally {
       setSaving(false);
@@ -183,6 +212,29 @@ export default function AdminIntegrationsPage() {
         {/* Configuration Details Panel */}
         <div className="lg:col-span-3 bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs">
           <form onSubmit={handleSave} className="space-y-5 text-xs">
+            {(activeTab === 'smtp' || activeTab === 'smsOtp') && (
+              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">Lưu ý chế độ lưu cấu hình: </span>
+                  Thông tin SMTP / SMS OTP được lưu vào cơ sở dữ liệu dùng chung. Backend hiện mới hỗ trợ thông báo trong ứng dụng (IN_APP) và chưa kích hoạt gửi email/SMS thực tế.
+                </div>
+              </div>
+            )}
+
+            {validationError && (
+              <div role="alert" className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{validationError}</span>
+              </div>
+            )}
+
+            {checkResult?.ok && (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-700 font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{checkResult.message}</span>
+              </div>
+            )}
             {/* VNPay */}
             {activeTab === 'vnpay' && (
               <div className="space-y-4">
@@ -574,6 +626,14 @@ export default function AdminIntegrationsPage() {
 
             {/* Bottom Actions */}
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={handleCheckConfig}
+                className="w-full sm:w-auto px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                <span>Kiểm tra cấu hình</span>
+              </button>
               <button
                 type="submit"
                 disabled={saving}

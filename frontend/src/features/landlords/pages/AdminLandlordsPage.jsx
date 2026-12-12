@@ -23,10 +23,10 @@ import CreateLandlordAiModal from '../../../components/landlords/CreateLandlordA
 import { checkKycTrialAbuse, registerKycTrial } from '../../subscriptions/package.rules';
 
 export default function AdminLandlordsPage() {
-  const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
-
   const {
+    boardingHouses = [],
     landlords = [],
+    saasInvoices = [],
     createLandlord,
     toggleLandlordLock,
     updateLandlordPackage,
@@ -34,28 +34,7 @@ export default function AdminLandlordsPage() {
     landlordProfiles = [],
     verifyLandlordKyc,
     rooms = []
-  } = useData();
-
-  // Load actual boarding houses from system to dynamically compute landlord facilities
-  const [boardingHouses, setBoardingHouses] = useState(() => {
-    try {
-      const saved = JSON.stringify(apiBoardingHouses);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [];
-  });
-
-  useEffect(() => {
-    const handleSync = () => {
-      try {
-        const saved = JSON.stringify(apiBoardingHouses);
-        if (saved) setBoardingHouses(JSON.parse(saved));
-      } catch {}
-    };
-    handleSync();
-    window.addEventListener('rental:data-loaded', handleSync);
-    return () => window.removeEventListener('rental:data-loaded', handleSync);
-  }, [apiBoardingHouses]);
+  } = useData() || {};
 
   // Compute live facilities & rooms for each landlord dynamically
   const getLandlordStats = (landlord) => {
@@ -94,11 +73,14 @@ export default function AdminLandlordsPage() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterPackage, setFilterPackage] = useState('ALL');
+  const [filterStatus, setFilterStatus] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'LOCKED' | 'TRIAL'
   const [adminTab, setAdminTab] = useState('ACCOUNTS'); // 'ACCOUNTS' | 'KYC'
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
   const [resetPwdLandlord, setResetPwdLandlord] = useState(null);
   const [customPwdInput, setCustomPwdInput] = useState('');
+  const [detailLandlord, setDetailLandlord] = useState(null);
+  const [lockConfirmLandlord, setLockConfirmLandlord] = useState(null);
 
   const handleOpenResetPassword = (landlord) => {
     setResetPwdLandlord(landlord);
@@ -154,7 +136,7 @@ try {
         existingLandlords: landlords
       });
       if (abuseCheck.isAbuse) {
-        alert(`🛡️ CHỐNG GIAN LẬN KYC: ${abuseCheck.reason}`);
+        showToast(`Chống gian lận KYC: ${abuseCheck.reason}`, 'WARNING');
         return;
       }
       registerKycTrial({ identityCard: newLandlord.identityCard });
@@ -186,26 +168,26 @@ try {
 } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
 };
 
-  const handleToggleLock = async (landlord) => {
-try {
+  const handleToggleLock = (landlord) => {
+    setLockConfirmLandlord(landlord);
+  };
 
-    const isLocking = landlord.status === 'ACTIVE';
-    const confirmAction = window.confirm(
-      isLocking
-        ? `Bạn có chắc muốn KHÓA tài khoản của Chủ trọ "${landlord.fullName}"?\n\nToàn bộ Token đăng nhập của chủ trọ và nhân viên cơ sở này sẽ bị vô hiệu hóa ngay lập tức.`
-        : `Mở khóa và khôi phục quyền truy cập cho Chủ trọ "${landlord.fullName}"?`
-    );
-    if (!confirmAction) return;
-
-    await toggleLandlordLock(landlord.id);
-    showToast(
-      isLocking
-        ? `Đã khóa tài khoản Chủ trọ ${landlord.fullName}!`
-        : `Đã mở khóa tài khoản ${landlord.fullName}!`
-    );
-
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-};
+  const handleConfirmToggleLock = async () => {
+    if (!lockConfirmLandlord) return;
+    try {
+      const landlord = lockConfirmLandlord;
+      const isLocking = landlord.status === 'ACTIVE';
+      await toggleLandlordLock(landlord.id);
+      setLockConfirmLandlord(null);
+      showToast(
+        isLocking
+          ? `Đã khóa tài khoản Chủ trọ ${landlord.fullName}!`
+          : `Đã mở khóa tài khoản ${landlord.fullName}!`
+      );
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
+    }
+  };
 
   const handleSavePackage = async (newPackage) => {
 try {
@@ -225,7 +207,17 @@ try {
       (l.phone || '').includes(searchTerm);
     const matchPackage =
       filterPackage === 'ALL' || l.packageCode === filterPackage;
-    return matchSearch && matchPackage;
+    const pkg = String(l.packageCode || '').toUpperCase();
+    const isTrial = !pkg || pkg.includes('TRIAL') || pkg.includes('NONE');
+    const matchStatus =
+      filterStatus === 'ALL'
+        ? true
+        : filterStatus === 'ACTIVE'
+          ? l.status === 'ACTIVE'
+          : filterStatus === 'LOCKED'
+            ? l.status === 'LOCKED'
+            : isTrial;
+    return matchSearch && matchPackage && matchStatus;
   });
 
   const activeCount = landlords.filter((l) => l.status === 'ACTIVE').length;
@@ -573,8 +565,18 @@ try {
               />
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <Filter className="w-4 h-4 text-slate-400" />
+              <select
+                value={filterStatus}
+                onChange={(e) => setFilterStatus(e.target.value)}
+                className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:border-indigo-500 cursor-pointer shadow-2xs"
+              >
+                <option value="ALL">Mọi Trạng Thái</option>
+                <option value="ACTIVE">Đang Hoạt Động</option>
+                <option value="LOCKED">Đang Khóa</option>
+                <option value="TRIAL">Dùng Thử / Chưa Mua Gói</option>
+              </select>
               <select
                 value={filterPackage}
                 onChange={(e) => setFilterPackage(e.target.value)}
@@ -694,7 +696,15 @@ try {
                       )}
                     </td>
 
-                    <td className="py-4 px-5 text-right space-x-1.5">
+                    <td className="py-4 px-5 text-right space-x-1.5 whitespace-nowrap">
+                      <button
+                        onClick={() => setDetailLandlord(landlord)}
+                        className="btn-press px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition cursor-pointer"
+                        title="Xem chi tiết cơ sở, KYC & lịch sử thanh toán SaaS"
+                      >
+                        Chi Tiết
+                      </button>
+
                       <button
                         onClick={() => handleOpenResetPassword(landlord)}
                         className="btn-press px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-xl text-xs font-bold transition border border-amber-200 cursor-pointer inline-flex items-center gap-1"
@@ -730,6 +740,123 @@ try {
           </div>
         </div>
       )}
+
+      {/* Modal Chi Tiết Chủ Trọ (Cơ Sở + KYC + Hóa Đơn SaaS) */}
+      <Modal isOpen={Boolean(detailLandlord)} onClose={() => setDetailLandlord(null)} maxWidth="max-w-2xl">
+        {detailLandlord && (() => {
+          const stats = getLandlordStats(detailLandlord);
+          const profile = landlordProfiles.find(
+            p => String(p.userId) === String(detailLandlord.id) || (p.username && p.username === detailLandlord.username)
+          );
+          const mySaasInvoices = saasInvoices.filter(inv => String(inv.landlordId) === String(detailLandlord.id));
+          return (
+            <div className="space-y-4 text-xs">
+              <div className="flex items-start justify-between pb-3 border-b border-slate-100">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">{detailLandlord.fullName}</h3>
+                  <p className="text-slate-500 font-mono mt-0.5">@{detailLandlord.username} • {detailLandlord.email} • {detailLandlord.phone}</p>
+                </div>
+                <button type="button" onClick={() => setDetailLandlord(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                  <div className="text-[11px] text-slate-500">Gói dịch vụ</div>
+                  <div className="font-black text-indigo-700 mt-0.5">{detailLandlord.packageCode || 'TRIAL'}</div>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                  <div className="text-[11px] text-slate-500">Quy mô</div>
+                  <div className="font-black text-slate-900 mt-0.5">{stats.houseCount} cơ sở • {stats.roomCount} phòng</div>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80">
+                  <div className="text-[11px] text-slate-500">Trạng thái KYC</div>
+                  <div className="font-black text-slate-900 mt-0.5">{profile?.kycStatus || 'Chưa nộp hồ sơ'}</div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-bold text-slate-800">Danh sách cơ sở ({stats.myHouses.length})</div>
+                {stats.myHouses.length === 0 ? (
+                  <p className="text-slate-400">Chưa có cơ sở nào.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {stats.myHouses.map(h => (
+                      <div key={h.id || h.code} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/70 flex items-center justify-between">
+                        <div>
+                          <span className="font-bold text-slate-900">{h.code}</span> — {h.name}
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-white border border-slate-200 font-bold text-[10px]">{h.status || 'ACTIVE'}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="font-bold text-slate-800">Lịch sử hóa đơn cước SaaS ({mySaasInvoices.length})</div>
+                {mySaasInvoices.length === 0 ? (
+                  <p className="text-slate-400">Chưa phát sinh hóa đơn cước SaaS.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {mySaasInvoices.map(inv => (
+                      <div key={inv.id} className="p-2.5 bg-slate-50 rounded-xl border border-slate-200/70 flex items-center justify-between">
+                        <div>
+                          <span className="font-bold font-mono text-slate-900">{inv.code}</span>
+                          <span className="text-slate-500 ml-2">{inv.packageName || inv.packageCode}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold font-mono text-slate-900">{Number(inv.amount || 0).toLocaleString('vi-VN')} đ</span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            inv.status === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                          }`}>{inv.status}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* Modal Xác Nhận Khóa / Mở Khóa Tài Khoản */}
+      <Modal isOpen={Boolean(lockConfirmLandlord)} onClose={() => setLockConfirmLandlord(null)} maxWidth="max-w-md">
+        {lockConfirmLandlord && (
+          <div className="space-y-4 text-xs">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              {lockConfirmLandlord.status === 'ACTIVE'
+                ? `Khóa tài khoản Chủ trọ "${lockConfirmLandlord.fullName}"?`
+                : `Mở khóa tài khoản "${lockConfirmLandlord.fullName}"?`}
+            </h3>
+            <p className="text-slate-600 leading-relaxed">
+              {lockConfirmLandlord.status === 'ACTIVE'
+                ? 'Toàn bộ phiên đăng nhập của chủ trọ này sẽ bị vô hiệu hóa cho đến khi Admin mở khóa lại.'
+                : 'Chủ trọ sẽ được khôi phục quyền đăng nhập và quản lý các cơ sở trực thuộc.'}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setLockConfirmLandlord(null)}
+                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-100 font-bold cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmToggleLock}
+                className={`px-4 py-2 rounded-xl text-white font-bold cursor-pointer ${
+                  lockConfirmLandlord.status === 'ACTIVE' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {lockConfirmLandlord.status === 'ACTIVE' ? 'Xác Nhận Khóa' : 'Xác Nhận Mở Khóa'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       {/* Modal Thêm Chủ Trọ Bằng AI OCR CCCD */}
       <CreateLandlordAiModal

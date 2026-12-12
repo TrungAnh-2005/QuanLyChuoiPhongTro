@@ -41,3 +41,70 @@ export function getAdminReportPeriods(now = new Date()) {
     { id: 'CURRENT_MONTH', label: 'Tháng này', monthKeys: months(month, 1) }
   ];
 }
+
+export function buildAdminPlatformAnalytics({
+  landlords = [],
+  boardingHouses = [],
+  rooms = [],
+  invoices = [],
+  saasInvoices = [],
+  now = new Date(),
+} = {}) {
+  const isPaidPackage = pkg => {
+    const code = String(pkg || '').toUpperCase();
+    return Boolean(code) && !code.includes('TRIAL') && !code.includes('NONE') && !code.includes('FREE');
+  };
+
+  const paidLandlordsCount = landlords.filter(l => isPaidPackage(l.packageCode)).length;
+  const trialConversionRate = landlords.length > 0
+    ? Math.round((paidLandlordsCount / landlords.length) * 100)
+    : 0;
+
+  const todayIso = now.toISOString().slice(0, 10);
+  const overdueSaasInvoices = saasInvoices.filter(inv => {
+    if (inv.status === 'PAID') return false;
+    if (inv.status === 'OVERDUE') return true;
+    return Boolean(inv.dueDate && String(inv.dueDate).slice(0, 10) < todayIso);
+  });
+  const overdueSaasAmount = overdueSaasInvoices.reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
+
+  const topLandlords = landlords.map(landlord => {
+    const username = (landlord.username || '').toLowerCase();
+    const myHouses = boardingHouses.filter(h => {
+      const manager = (h.managerUsername || h.createdBy || '').toLowerCase();
+      return Boolean(username && manager === username);
+    });
+    const houseCodes = new Set(myHouses.map(h => h.code).filter(Boolean));
+    const myRooms = rooms.filter(r => r.houseCode && houseCodes.has(r.houseCode));
+    const occupiedRooms = myRooms.filter(r => r.status === 'OCCUPIED').length;
+    const occupancyRate = myRooms.length > 0 ? Math.round((occupiedRooms / myRooms.length) * 100) : 0;
+    const gmv = invoices
+      .filter(inv => inv.status === 'PAID' && inv.houseCode && houseCodes.has(inv.houseCode))
+      .reduce((sum, inv) => sum + (Number(inv.totalAmount ?? inv.total) || 0), 0);
+    const saasPaid = saasInvoices
+      .filter(inv => inv.status === 'PAID' && String(inv.landlordId) === String(landlord.id))
+      .reduce((sum, inv) => sum + (Number(inv.amount) || 0), 0);
+
+    return {
+      id: landlord.id,
+      fullName: landlord.fullName || landlord.username || `Chủ trọ #${landlord.id}`,
+      username: landlord.username || '',
+      packageCode: landlord.packageCode || 'TRIAL',
+      status: landlord.status || 'ACTIVE',
+      housesCount: myHouses.length,
+      roomsCount: myRooms.length,
+      occupiedRooms,
+      occupancyRate,
+      gmv,
+      saasPaid,
+    };
+  }).sort((a, b) => (b.gmv - a.gmv) || (b.roomsCount - a.roomsCount)).slice(0, 10);
+
+  return {
+    paidLandlordsCount,
+    trialConversionRate,
+    overdueSaasCount: overdueSaasInvoices.length,
+    overdueSaasAmount,
+    topLandlords,
+  };
+}
