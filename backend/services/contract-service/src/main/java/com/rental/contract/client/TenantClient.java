@@ -6,6 +6,7 @@ import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import java.util.List;
@@ -28,4 +29,8 @@ public interface TenantClient {
     @PatchMapping("/api/tenants/members/{id}")
     ApiResponse<Member> updateMember(@PathVariable("id") Long id, @RequestBody Map<String, String> body,
                                    @RequestHeader("X-User-Roles") String roles);
+
+    @PostMapping("/api/tenants/members")
+    ApiResponse<Member> createMember(@RequestBody Map<String, Object> body,
+                                     @RequestHeader("X-User-Roles") String roles);
 }

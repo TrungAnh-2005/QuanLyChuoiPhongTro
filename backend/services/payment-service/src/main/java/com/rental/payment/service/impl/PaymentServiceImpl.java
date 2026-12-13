@@ -55,6 +55,8 @@ public class PaymentServiceImpl implements PaymentService {
                 .paymentMethod(savedPayment.getPaymentMethod().name())
                 .paymentDate(savedPayment.getPaymentDate())
                 .payerName(savedPayment.getPayerName())
+                .invoiceType(request.getInvoiceType() != null && !request.getInvoiceType().isBlank() ? request.getInvoiceType() : "ROOM")
+                .transactionCode(savedPayment.getTransactionCode())
                 .build();
 
         paymentEventPublisher.publishPaymentCompleted(event);

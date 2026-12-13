@@ -4,6 +4,7 @@ import TenantDetailsModal from '../../../components/tenants/TenantDetailsModal.j
 import ArchiveTenantModal from '../../../components/tenants/ArchiveTenantModal.jsx';
 import ResetTenantPasswordModal from '../../../components/tenants/ResetTenantPasswordModal.jsx';
 import ResidenceStatusModal from '../../../components/tenants/ResidenceStatusModal.jsx';
+import ResidentCccdModal from '../../../components/tenants/ResidentCccdModal.jsx';
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, Plus, Search, MapPin, ShieldCheck, Key, X, CheckCircle2, Edit3, Trash2, AlertCircle, Sparkles, Building2, Download, Clock } from 'lucide-react';
@@ -89,6 +90,7 @@ export default function TenantsPage() {
         if (u === 'staff' || u === 'staff1') {
           if (created === 'staff2' || manager === 'staff2' || code.startsWith('S2-') || code === 'CS-02') return false;
         }
+        if (fullHouse?.ownerId != null && user?.id != null && String(fullHouse.ownerId) === String(user.id)) return true;
         if (created && created === u) return true;
         if (manager && manager === u) return true;
         if (user?.houseCode && h.code === user.houseCode) return true;
@@ -117,9 +119,7 @@ export default function TenantsPage() {
   const [residentSearch, setResidentSearch] = useState('');
   const [residentFacilityFilter, setResidentFacilityFilter] = useState('ALL'); // 'ALL' | 'CS-01' | 'CS-02' | 'CS-03'
   const [residentStatusFilter, setResidentStatusFilter] = useState('ALL');
-  const [, setSelectedResidentCccd] = useState(null);
-  const [, setIsEditingCccd] = useState(false);
-  const [, setCccdFormData] = useState({});
+  const [selectedResidentCccd, setSelectedResidentCccd] = useState(null);
   const [statusChangeModal, setStatusChangeModal] = useState(null);
   const [statusChangeSelected, setStatusChangeSelected] = useState('REGISTERED');
   const [, setStatusChangeNotes] = useState('');
@@ -133,7 +133,11 @@ export default function TenantsPage() {
 
     // 1. Lấy từ roomMembers (chứa cả người ký HĐ và bạn ở ghép)
     (roomMembers || []).filter((m) => m.status !== 'MOVED_OUT').forEach((m) => {
-      const matchRoom = (rooms || []).find((r) => r.number === m.roomNumber && (!m.houseCode || r.houseCode === m.houseCode));
+      const matchRoom = (rooms || []).find((r) => (
+        m.roomId != null
+          ? String(r.id) === String(m.roomId)
+          : (r.number === m.roomNumber && Boolean(m.houseCode) && r.houseCode === m.houseCode)
+      ));
       const hCode = m.houseCode || matchRoom?.houseCode || '';
       const hName = m.house || matchRoom?.house || hCode || 'Chưa xác định cơ sở';
       const key = `${m.roomNumber}_${m.fullName}_${hCode}`;
@@ -151,7 +155,8 @@ export default function TenantsPage() {
         temporaryResidenceStatus: m.temporaryResidenceStatus || 'PENDING_REGISTRATION',
         issueDate: m.issueDate || '',
         issuePlace: m.issuePlace || '',
-        permanentAddress: m.permanentAddress || '',
+        permanentAddress: m.permanentAddress || m.address || m.hometown || '',
+        documents: m.documents || [],
         cccdFrontUrl: m.cccdFrontUrl || '',
         cccdBackUrl: m.cccdBackUrl || '',
         status: 'ACTIVE'
@@ -159,8 +164,12 @@ export default function TenantsPage() {
     });
 
     // 2. Bổ sung các tenants đang ACTIVE chưa có trong roomMembers
-    (tenants || []).filter((t) => t.status === 'ACTIVE' && t.room).forEach((t) => {
-      const matchRoom = (rooms || []).find((r) => r.number === t.room);
+    (tenants || []).filter((t) => t.status === 'ACTIVE' && t.room && (t.houseCode || t.roomId != null)).forEach((t) => {
+      const matchRoom = (rooms || []).find((r) => (
+        t.roomId != null
+          ? String(r.id) === String(t.roomId)
+          : (r.number === t.room && Boolean(t.houseCode) && r.houseCode === t.houseCode)
+      ));
       const hCode = t.houseCode || matchRoom?.houseCode || '';
       const hName = t.house || matchRoom?.house || hCode || 'Chưa xác định cơ sở';
       const key = `${t.room}_${t.fullName}_${hCode}`;
@@ -180,6 +189,7 @@ export default function TenantsPage() {
           issueDate: t.issueDate || '',
           issuePlace: t.issuePlace || '',
           permanentAddress: t.permanentAddress || t.hometown || t.address || '',
+          documents: t.documents || [],
           cccdFrontUrl: t.cccdFrontUrl || '',
           cccdBackUrl: t.cccdBackUrl || '',
           status: 'ACTIVE'
@@ -374,13 +384,17 @@ export default function TenantsPage() {
     // Nếu session explicitly đặt rỗng [] -> khách đã trả phòng / chưa thuê phòng nào!
     const isSessionEmpty = Array.isArray(sessionRooms) && sessionRooms.length === 0;
 
-    // Tìm hợp đồng ACTIVE khớp với khách thuê
-    const activeContract = isSessionEmpty ? null : (contracts || []).find(
-      (c) =>
-        c.status === 'ACTIVE' &&
-        ((c.tenantName && (c.tenantName.toLowerCase().includes(tName) || tName.includes(c.tenantName.toLowerCase()))) ||
-          (c.tenantPhone && c.tenantPhone === t.phone))
-    );
+    // Tìm hợp đồng ACTIVE khớp với khách thuê (ưu tiên ID hợp đồng/ID khách thuê, lọc theo cơ sở của Staff)
+    const activeContract = isSessionEmpty ? null : (contracts || []).find((c) => {
+      if (c.status !== 'ACTIVE') return false;
+      if (user?.role === 'STAFF' && (!c.houseCode || !staffHouseCodes.includes(c.houseCode))) return false;
+      if (Array.isArray(t.activeContractIds) && t.activeContractIds.includes(c.id)) return true;
+      if (c.tenantId != null && t.id != null) return String(c.tenantId) === String(t.id);
+      return (
+        (c.tenantName && (c.tenantName.toLowerCase().includes(tName) || tName.includes(c.tenantName.toLowerCase()))) ||
+        (c.tenantPhone && c.tenantPhone === t.phone)
+      );
+    });
 
     const roomsFromState = t.rooms && t.rooms.length > 0 ? t.rooms : (t.room ? [t.room] : []);
     const rawRooms = isSessionEmpty ? [] : (sessionRooms ? (Array.isArray(sessionRooms) ? sessionRooms : [sessionRooms]) : roomsFromState);
@@ -410,15 +424,13 @@ export default function TenantsPage() {
     return (tenants || []).filter((t) => {
       const info = getTenantActiveInfo(t);
 
-      // 1. Nếu là Staff: chỉ quản lý khách thuộc các cơ sở do Staff này phụ trách
+      // 1. Nếu là Staff: chỉ quản lý khách thuộc các cơ sở do Staff này phụ trách (theo houseCode chính xác, không khớp số phòng trần)
       if (user?.role === 'STAFF') {
         if (staffHouseCodes.length === 0) return false;
-        const matchHouse =
-          staffHouseCodes.includes(t.houseCode) ||
-          staffHouseCodes.some((c) => t.house && t.house.includes(c)) ||
-          (info.activeContract && staffHouseCodes.includes(info.activeContract.houseCode)) ||
-          (info.pastRoom && (rooms || []).some((r) => isSameRoom(r.number, info.pastRoom) && staffHouseCodes.includes(r.houseCode))) ||
-          (t.room && (rooms || []).some((r) => isSameRoom(r.number, t.room) && staffHouseCodes.includes(r.houseCode)));
+        const tenantHouseCodes = Array.isArray(t.houseCodes) && t.houseCodes.length > 0
+          ? t.houseCodes
+          : [t.houseCode, t.previousHouseCode, info.activeContract?.houseCode].filter(Boolean);
+        const matchHouse = tenantHouseCodes.some((code) => staffHouseCodes.includes(code));
         if (!matchHouse) return false;
       }
 
@@ -461,7 +473,8 @@ export default function TenantsPage() {
         setTimeout(() => setPwdResetToast(null), 4500);
         return;
       }
-      if (facilities.length === 0 || !manualHouseCode) {
+      const availableFacilities = user?.role === 'STAFF' ? staffManageableHouses : facilities;
+      if (availableFacilities.length === 0 || !manualHouseCode) {
         setPwdResetToast({ type: 'ERROR', title: 'Chưa Có Cơ Sở', message: 'Bạn chưa tạo cơ sở/tòa nhà nào. Vui lòng tạo cơ sở trước khi thêm khách thuê!' });
         setTimeout(() => setPwdResetToast(null), 5000);
         return;
@@ -693,7 +706,7 @@ export default function TenantsPage() {
             }`}
         >
           <Users className="w-4 h-4" />
-          <span>📋 Hợp Đồng & Khách Ký Thuê ({tenants.length})</span>
+          <span>📋 Hợp Đồng & Khách Ký Thuê ({scopedTenants.length})</span>
         </button>
 
         <button
@@ -737,7 +750,8 @@ export default function TenantsPage() {
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
-                    if (facilities.length === 0) {
+                    const availableFacilities = user?.role === 'STAFF' ? staffManageableHouses : facilities;
+                    if (availableFacilities.length === 0) {
                       setPwdResetToast({
                         type: 'ERROR',
                         title: 'Chưa Khởi Tạo Cơ Sở',
@@ -768,7 +782,8 @@ export default function TenantsPage() {
                 </button>
                 <button
                   onClick={() => {
-                    if (facilities.length === 0) {
+                    const availableFacilities = user?.role === 'STAFF' ? staffManageableHouses : facilities;
+                    if (availableFacilities.length === 0) {
                       setPwdResetToast({
                         type: 'ERROR',
                         title: 'Chưa Khởi Tạo Cơ Sở',
@@ -1355,9 +1370,13 @@ export default function TenantsPage() {
                               <span className="truncate max-w-[150px]">{resident.permanentAddress || 'Hà Nội'}</span>
                             </div>
                             <div className="mt-1">
-                              {resident.cccdFrontUrl ? (
+                              {resident.cccdFrontUrl && resident.cccdBackUrl ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-emerald-50 text-emerald-700 rounded text-[10px] font-bold border border-emerald-200">
                                   <CheckCircle2 className="w-2.5 h-2.5" /> Có ảnh 2 mặt
+                                </span>
+                              ) : (resident.cccdFrontUrl || resident.cccdBackUrl) ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-sky-50 text-sky-700 rounded text-[10px] font-bold border border-sky-200">
+                                  <CheckCircle2 className="w-2.5 h-2.5" /> Có 1 mặt ảnh
                                 </span>
                               ) : (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-50 text-amber-700 rounded text-[10px] font-bold border border-amber-200">
@@ -1401,18 +1420,7 @@ export default function TenantsPage() {
                             <div className="flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setSelectedResidentCccd(resident);
-                                  setIsEditingCccd(false);
-                                  setCccdFormData({
-                                    cccd: resident.cccd || '',
-                                    issueDate: resident.issueDate || '20/04/2021',
-                                    issuePlace: resident.issuePlace || 'Cục Cảnh sát QLHC về TTXH',
-                                    permanentAddress: resident.permanentAddress || 'Hà Nội',
-                                    cccdFrontUrl: resident.cccdFrontUrl || 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=600&auto=format&fit=crop',
-                                    cccdBackUrl: resident.cccdBackUrl || 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?w=600&auto=format&fit=crop'
-                                  });
-                                }}
+                                onClick={() => setSelectedResidentCccd(resident)}
                                 className="btn-press px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition cursor-pointer inline-flex items-center gap-1 shadow-xs"
                                 title="Mở kho lưu trữ ảnh CCCD 2 mặt và hồ sơ định danh"
                               >
@@ -1561,6 +1569,11 @@ export default function TenantsPage() {
         statusChangeModal={statusChangeModal}
         statusChangeSelected={statusChangeSelected}
         updateTemporaryResidence={updateTemporaryResidence}
+      />
+
+      <ResidentCccdModal
+        resident={selectedResidentCccd}
+        onClose={() => setSelectedResidentCccd(null)}
       />
     </div>
   );

@@ -26,7 +26,7 @@ public class VNPayServiceImpl implements VNPayService {
         String vnp_Version = "2.1.0";
         String vnp_Command = "pay";
         String vnp_TxnRef = request.getInvoiceId() + "_" + System.currentTimeMillis();
-        String vnp_IpAddr = (clientIp != null && !clientIp.isBlank()) ? clientIp : "127.0.0.1";
+        String vnp_IpAddr = (clientIp != null && !clientIp.isBlank() && !clientIp.contains(":")) ? clientIp : "127.0.0.1";
         String vnp_TmnCode = vnPayConfig.getVnpTmnCode();
 
         long amountInCents = request.getAmount().longValue() * 100L;

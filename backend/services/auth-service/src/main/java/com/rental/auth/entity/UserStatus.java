@@ -3,5 +3,6 @@ package com.rental.auth.entity;
 public enum UserStatus {
     ACTIVE,
     INACTIVE,
-    LOCKED
+    LOCKED,
+    PENDING_KYC
 }

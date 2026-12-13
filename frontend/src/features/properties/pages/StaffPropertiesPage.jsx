@@ -116,6 +116,9 @@ export default function BoardingHousesPage() {
       // Danh sách khách thuê thực tế đang ở tại cơ sở này
       const houseTenants = (tenants || []).filter((t) => {
         if (t.status !== 'ACTIVE') return false;
+        const belongsToHouse = (Array.isArray(t.activeHouseCodes) && t.activeHouseCodes.includes(house.code))
+          || (Boolean(t.houseCode) && t.houseCode === house.code);
+        if (!belongsToHouse) return false;
         return houseRooms.some((r) => (r.number === t.room || (Array.isArray(t.rooms) && t.rooms.includes(r.number))) && r.status === 'OCCUPIED');
       });
 
@@ -549,13 +552,19 @@ try {
     let savedHouse;
     try {
       savedHouse = (await api.post('/properties', {...payload,managerUsername:creatorUser,createdBy:creatorUser})).data;
+      try {
+        if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('rental_realtime_sync');
+          ch.postMessage({ type: 'HOUSE_CREATED', id: savedHouse?.id });
+          ch.close();
+        }
+      } catch {}
       await refreshData();
     } catch (error) { alert(error.message); return; }
 
-    const now = Date.now();
     const created = {
       id: savedHouse.id,
-      createdAtMs: now,
+      createdAtMs: Date.now(),
       createdAt: new Date().toLocaleString('vi-VN'),
       code: newCode,
       ...newHouse,
@@ -573,11 +582,9 @@ try {
       status: initialStatus,
       features: ['Khóa cổng vân tay', 'Camera an ninh 24/7', 'Nhà để xe']
     };
-    const nextList = [...rawHouses, created];
-    setHouses(nextList);
-    try { localStorage.setItem('rental_boarding_houses', JSON.stringify(nextList)); } catch {}
+    setHouses((prev) => (prev.some((h) => String(h.id) === String(created.id)) ? prev : [...prev, created]));
     setShowModal(false);
-    setHouseStatusTab('PENDING');
+    setHouseStatusTab('ALL');
     setNewHouse({
       code: '',
       name: '',
@@ -681,7 +688,9 @@ try {
         <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs card-interactive stagger-item stagger-1">
           <div className="text-xs font-bold text-slate-500 uppercase">Quy mô chuỗi</div>
           <div className="text-2xl font-black text-slate-900 mt-1">{houses.length} Tòa nhà trọ</div>
-          <div className="text-xs text-purple-600 font-semibold mt-1">Trải rộng 3 quận nội thành</div>
+          <div className="text-xs text-purple-600 font-semibold mt-1">
+            {new Set(houses.map((h) => (h.district || '').trim()).filter(Boolean)).size} khu vực / quận
+          </div>
         </div>
         <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-xs card-interactive stagger-item stagger-2">
           <div className="text-xs font-bold text-slate-500 uppercase">Tổng số phòng trong chuỗi</div>
@@ -702,7 +711,9 @@ try {
           <div className="text-2xl font-black text-purple-700 mt-1">
             {(houses.reduce((acc, h) => acc + h.monthlyRevenue, 0) / 1000000).toFixed(1)} Tr đ
           </div>
-          <div className="text-xs text-blue-600 font-semibold mt-1">3 cơ sở đang sinh lời</div>
+          <div className="text-xs text-blue-600 font-semibold mt-1">
+            {houses.filter((h) => h.monthlyRevenue > 0).length} cơ sở đang sinh lời
+          </div>
         </div>
       </div>
 

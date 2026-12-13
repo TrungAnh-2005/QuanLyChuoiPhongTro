@@ -3,20 +3,26 @@ package com.rental.billing.controller;
 import com.rental.billing.entity.Invoice;
 import com.rental.billing.entity.InvoiceStatus;
 import com.rental.billing.entity.SaasInvoice;
+import com.rental.billing.exception.AppException;
 import com.rental.billing.repository.InvoiceRepository;
 import com.rental.billing.repository.SaasInvoiceRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Map;
+import java.util.Set;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/invoices")
 @RequiredArgsConstructor
@@ -24,6 +30,10 @@ public class InvoiceWorkflowController {
 
     private final InvoiceRepository invoiceRepository;
     private final SaasInvoiceRepository saasInvoiceRepository;
+    private final RestTemplate restTemplate = new RestTemplate();
+
+    @Value("${services.auth.url:http://127.0.0.1:8081}")
+    private String authServiceUrl;
 
     @PutMapping("/{id}/meter-fees")
     @Transactional
@@ -97,6 +107,7 @@ public class InvoiceWorkflowController {
         saasInvoice.setPaidAt(LocalDateTime.now());
         saasInvoice.setPaymentMethod(body.getOrDefault("paymentMethod", "CASH"));
         saasInvoiceRepository.save(saasInvoice);
+        saasInvoiceRepository.deleteOtherUnpaid(saasInvoice.getLandlordId(), saasInvoice.getId());
 
         return Map.of("success", true, "data", id);
     }
@@ -160,13 +171,50 @@ public class InvoiceWorkflowController {
         requireManager(roles);
         if (req.code() == null || req.landlordId() == null || req.packageName() == null
                 || req.packageCode() == null || req.billingCycle() == null || req.amount() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing required SaaS invoice fields");
+            throw new AppException("Thiếu thông tin bắt buộc của hóa đơn SaaS", HttpStatus.BAD_REQUEST, "INVALID_SAAS_INVOICE");
         }
+
+        String requestedPkg = req.packageCode().trim().toUpperCase();
+        SaasInvoice existingUnpaid = saasInvoiceRepository.findByLandlordId(req.landlordId()).stream()
+                .filter(inv -> !"PAID".equalsIgnoreCase(inv.getStatus()))
+                .findFirst()
+                .orElse(null);
+        if (existingUnpaid != null) {
+            throw new AppException(
+                    "Bạn đang có hóa đơn gói SaaS chưa thanh toán (" + existingUnpaid.getCode() + " - "
+                            + existingUnpaid.getPackageName() + "). Vui lòng thanh toán hoặc hủy hóa đơn cũ trước khi tạo hóa đơn mới.",
+                    HttpStatus.CONFLICT,
+                    "UNPAID_SAAS_INVOICE_EXISTS"
+            );
+        }
+
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> pkgInfo = restTemplate.getForObject(
+                    authServiceUrl + "/internal/accounts/" + req.landlordId() + "/package",
+                    Map.class
+            );
+            String currentPkg = pkgInfo != null && pkgInfo.get("packageCode") != null
+                    ? String.valueOf(pkgInfo.get("packageCode")).trim().toUpperCase()
+                    : "";
+            if (Set.of("BASIC", "PRO", "ENTERPRISE").contains(currentPkg) && currentPkg.equals(requestedPkg)) {
+                throw new AppException(
+                        "Tài khoản của bạn hiện đang sử dụng gói " + currentPkg + ", không cần tạo thêm hóa đơn mới cho cùng gói này.",
+                        HttpStatus.CONFLICT,
+                        "SAME_ACTIVE_PACKAGE"
+                );
+            }
+        } catch (AppException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("Could not verify active package for landlord {}: {}", req.landlordId(), ex.getMessage());
+        }
+
         SaasInvoice saved = saasInvoiceRepository.save(SaasInvoice.builder()
                 .code(req.code())
                 .landlordId(req.landlordId())
                 .packageName(req.packageName())
-                .packageCode(req.packageCode())
+                .packageCode(requestedPkg)
                 .billingCycle(req.billingCycle())
                 .period(req.period())
                 .amount(req.amount())
@@ -178,6 +226,22 @@ public class InvoiceWorkflowController {
                 .landlordTaxCode(req.landlordTaxCode())
                 .build());
         return Map.of("success", true, "data", saved);
+    }
+
+    @DeleteMapping("/saas/{id}")
+    @Transactional
+    public Map<String, Object> cancelSaasInvoice(
+            @PathVariable Long id,
+            @RequestHeader("X-User-Roles") String roles
+    ) {
+        requireManager(roles);
+        SaasInvoice inv = saasInvoiceRepository.findById(id)
+                .orElseThrow(() -> new AppException("Không tìm thấy hóa đơn SaaS", HttpStatus.NOT_FOUND, "NOT_FOUND"));
+        if ("PAID".equalsIgnoreCase(inv.getStatus())) {
+            throw new AppException("Không thể hủy hóa đơn SaaS đã thanh toán", HttpStatus.CONFLICT, "ALREADY_PAID");
+        }
+        saasInvoiceRepository.delete(inv);
+        return Map.of("success", true, "data", id);
     }
 
     private void requireManager(String roles) {

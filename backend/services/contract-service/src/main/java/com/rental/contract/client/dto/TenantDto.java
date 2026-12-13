@@ -11,6 +11,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class TenantDto {
     private Long id;
+    private Long userId;
     private String fullName;
     private String identityCard;
     private String phone;

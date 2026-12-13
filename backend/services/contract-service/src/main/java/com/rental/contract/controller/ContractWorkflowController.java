@@ -3,6 +3,8 @@ package com.rental.contract.controller;
 import com.rental.contract.client.BillingClient;
 import com.rental.contract.client.RoomClient;
 import com.rental.contract.client.TenantClient;
+import com.rental.contract.client.dto.RoomDto;
+import com.rental.contract.client.dto.TenantDto;
 import com.rental.contract.dto.CreateContractRequest;
 import com.rental.contract.dto.RenewContractRequest;
 import com.rental.contract.entity.Contract;
@@ -17,20 +19,29 @@ import com.rental.contract.repository.RoomRequestVoteRepository;
 import com.rental.contract.service.ContractService;
 import com.rental.contract.service.ReservationService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Map;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/contracts")
 @RequiredArgsConstructor
@@ -46,6 +57,11 @@ public class ContractWorkflowController {
     private final BillingClient billing;
     private final ReservationService reservations;
     private final PlatformTransactionManager transactionManager;
+
+    @Value("${services.notification.url:http://127.0.0.1:8089}")
+    private String notificationServiceUrl = "http://127.0.0.1:8089";
+
+    private final RestTemplate restTemplate = new RestTemplate();
 
     @PostMapping("/requests/{id}/approve")
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -70,7 +86,9 @@ public class ContractWorkflowController {
         if ("APPROVED".equals(request.getStatus()) && !"CHECKOUT".equals(request.getType())) {
             return Map.of("success", true, "data", id);
         }
-        if (!"PENDING".equals(request.getStatus()) && !"APPROVED".equals(request.getStatus())) {
+        if (!"PENDING".equals(request.getStatus())
+                && !"ROOMMATES_APPROVED".equals(request.getStatus())
+                && !"APPROVED".equals(request.getStatus())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu chưa đủ điều kiện phê duyệt");
         }
 
@@ -131,6 +149,42 @@ public class ContractWorkflowController {
             contracts.renewContract(contractId, RenewContractRequest.builder()
                     .newEndDate(current.getEndDate().plusMonths(months))
                     .build());
+        } else if ("ROOMMATE".equals(type)) {
+            if ("WAITING_ROOMMATES".equals(request.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Phòng chưa hoàn tất biểu quyết tán thành của các thành viên");
+            }
+            if (!"ROOMMATES_APPROVED".equals(request.getStatus()) && !"PENDING".equals(request.getStatus())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu ở ghép chưa đủ điều kiện phê duyệt");
+            }
+            Contract activeContract = resolveActiveRoomContract(request.getContractId(), roomId)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Phòng không còn hợp đồng đang thuê"));
+            List<TenantClient.Member> allMembers = fetchMembersSafely();
+            Set<Long> residentIds = resolveActiveResidentTenantIds(activeContract, allMembers);
+            RoomDto room = fetchRoomSafely(roomId);
+            int maxOcc = room != null && room.getMaxOccupants() != null ? room.getMaxOccupants() : 2;
+            if (!residentIds.contains(request.getTenantId()) && residentIds.size() >= maxOcc) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Phòng đã đạt số lượng người ở tối đa");
+            }
+            boolean alreadyMember = allMembers.stream().anyMatch(m ->
+                    "ACTIVE".equals(m.status())
+                            && Objects.equals(m.roomId(), roomId)
+                            && Objects.equals(m.contractId(), activeContract.getId())
+                            && Objects.equals(m.tenantId(), request.getTenantId()));
+            if (!alreadyMember) {
+                Map<String, Object> memberBody = new LinkedHashMap<>();
+                memberBody.put("roomId", roomId);
+                memberBody.put("tenantId", request.getTenantId());
+                memberBody.put("contractId", activeContract.getId());
+                memberBody.put("roleInRoom", "MEMBER");
+                memberBody.put("status", "ACTIVE");
+                memberBody.put("tempResidenceStatus", "NOT_REGISTERED");
+                tenants.createMember(memberBody, "ROLE_STAFF");
+            }
+            RoomRequest approvedReq = request;
+            Contract contractSnapshot = activeContract;
+            RoomDto roomSnapshot = room;
+            CompletableFuture.runAsync(() -> notifyApplicantRoommateOutcome(approvedReq, contractSnapshot, roomSnapshot, true));
         }
 
         request.setStatus("APPROVED");
@@ -239,15 +293,58 @@ public class ContractWorkflowController {
             @PathVariable Long id,
             @RequestBody Map<String, Boolean> body,
             @RequestHeader("X-User-Id") Long userId) {
+        RoomRequest request = roomRequestRepository.findForReservation(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy yêu cầu"));
+        if (!"WAITING_ROOMMATES".equals(request.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu không còn ở trạng thái biểu quyết");
+        }
+        Contract activeContract = resolveActiveRoomContract(request.getContractId(), request.getTargetRoomId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Phòng hiện không có hợp đồng hoạt động"));
+        List<TenantClient.Member> allMembers = fetchMembersSafely();
+        Set<Long> residentTenantIds = resolveActiveResidentTenantIds(activeContract, allMembers);
+        Map<Long, TenantDto> tenantsById = resolveTenantsById();
+        Set<Long> residentUserIds = residentTenantIds.stream()
+                .map(tenantsById::get)
+                .filter(Objects::nonNull)
+                .map(TenantDto::getUserId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (!residentUserIds.isEmpty() && !residentUserIds.contains(userId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ thành viên đang ở trong phòng mới có quyền biểu quyết");
+        }
+
         Boolean approved = Boolean.TRUE.equals(body.get("approved"));
         RoomRequestVote vote = RoomRequestVote.builder()
                 .requestId(id)
                 .userId(userId)
                 .approved(approved)
                 .build();
-        roomRequestVoteRepository.save(vote);
+        roomRequestVoteRepository.saveAndFlush(vote);
 
-        return Map.of("success", true, "data", id);
+        List<RoomRequestVote> allVotes = roomRequestVoteRepository.findByRequestId(id);
+        RoomDto room = fetchRoomSafely(request.getTargetRoomId());
+        if (!approved) {
+            request.setStatus("REJECTED");
+            request.setReviewedAt(LocalDateTime.now());
+            request = roomRequestRepository.save(request);
+            RoomRequest rejectedReq = request;
+            CompletableFuture.runAsync(() -> notifyApplicantRoommateOutcome(rejectedReq, activeContract, room, false));
+        } else {
+            Set<Long> approvedUserIds = allVotes.stream()
+                    .filter(v -> Boolean.TRUE.equals(v.getApproved()))
+                    .map(RoomRequestVote::getUserId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            boolean unanimous = !residentUserIds.isEmpty() && residentUserIds.stream().allMatch(approvedUserIds::contains);
+            if (unanimous) {
+                request.setStatus("ROOMMATES_APPROVED");
+                request = roomRequestRepository.save(request);
+                RoomRequest readyReq = request;
+                CompletableFuture.runAsync(() -> notifyLandlordAndApplicantRoommatesApproved(readyReq, room));
+            }
+        }
+        enrichVoteState(request, allVotes, residentTenantIds.size());
+        return Map.of("success", true, "data", request);
     }
 
     @PostMapping("/{id}/sign")
@@ -329,10 +426,41 @@ public class ContractWorkflowController {
     @GetMapping("/requests")
     public Map<String, Object> listRoomRequests() {
         reservations.expireHolds();
-        return Map.of("success", true, "data", roomRequestRepository.findAll(Sort.by(Sort.Direction.DESC, "id")));
+        List<RoomRequest> list = roomRequestRepository.findAll(Sort.by(Sort.Direction.DESC, "id"));
+        List<RoomRequestVote> votes = roomRequestVoteRepository.findAll();
+        Map<Long, List<RoomRequestVote>> votesByReq = votes.stream()
+                .collect(Collectors.groupingBy(RoomRequestVote::getRequestId));
+        boolean hasRoommateReq = list.stream().anyMatch(r -> "ROOMMATE".equals(r.getType()));
+        Map<Long, Contract> contractsById = new HashMap<>();
+        List<TenantClient.Member> allMembers = List.of();
+        if (hasRoommateReq) {
+            allMembers = fetchMembersSafely();
+            for (Contract c : contractRepository.findByStatus(ContractStatus.ACTIVE)) {
+                contractsById.put(c.getId(), c);
+            }
+        }
+        for (RoomRequest req : list) {
+            List<RoomRequestVote> reqVotes = votesByReq.getOrDefault(req.getId(), List.of());
+            int required = 0;
+            if ("ROOMMATE".equals(req.getType()) && req.getContractId() != null) {
+                Contract c = contractsById.get(req.getContractId());
+                if (c != null) {
+                    required = resolveActiveResidentTenantIds(c, allMembers).size();
+                }
+            }
+            enrichVoteState(req, reqVotes, required);
+        }
+        return Map.of("success", true, "data", list);
     }
 
     public record DepositReceiptBody(BigDecimal amount, String receiptReference) {
+    }
+
+    @PostMapping("/requests/{id}/approve-deposit")
+    public Map<String, Object> approveReservationDeposit(@PathVariable Long id,
+            @RequestHeader(value = "X-User-Roles", defaultValue = "") String roles) {
+        manager(roles);
+        return Map.of("success", true, "data", reservations.approveDeposit(id));
     }
 
     @PostMapping("/requests/{id}/deposit")
@@ -396,6 +524,53 @@ public class ContractWorkflowController {
             }
             LocalDate date = req.moveOutDate() != null ? req.moveOutDate() : LocalDate.now();
             forfeitDeposit = contract.getEndDate() != null && date.isBefore(contract.getEndDate());
+        } else if ("ROOMMATE".equals(type)) {
+            Contract activeContract = resolveActiveRoomContract(req.contractId(), req.targetRoomId())
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
+                            "Phòng hiện chưa có người thuê để xin ở ghép"));
+            List<TenantClient.Member> allMembers = fetchMembersSafely();
+            Set<Long> residentIds = resolveActiveResidentTenantIds(activeContract, allMembers);
+            if (residentIds.contains(req.tenantId())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Bạn đã là thành viên của phòng này");
+            }
+            boolean hasActiveElsewhere = !contractRepository.findByTenantId(req.tenantId()).stream()
+                    .filter(c -> c.getStatus() == ContractStatus.ACTIVE).toList().isEmpty()
+                    || allMembers.stream().anyMatch(m -> "ACTIVE".equals(m.status()) && Objects.equals(m.tenantId(), req.tenantId()));
+            if (hasActiveElsewhere) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Bạn đang có phòng thuê hoạt động, không thể xin ở ghép thêm");
+            }
+            RoomDto room = fetchRoomSafely(req.targetRoomId());
+            int maxOcc = room != null && room.getMaxOccupants() != null ? room.getMaxOccupants() : 2;
+            if (residentIds.size() >= maxOcc) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Phòng đã đủ số người tối đa");
+            }
+            boolean duplicate = roomRequestRepository.findByTenantId(req.tenantId()).stream()
+                    .anyMatch(q -> "ROOMMATE".equals(q.getType())
+                            && Objects.equals(req.targetRoomId(), q.getTargetRoomId())
+                            && ("WAITING_ROOMMATES".equals(q.getStatus())
+                                || "ROOMMATES_APPROVED".equals(q.getStatus())
+                                || "PENDING".equals(q.getStatus())));
+            if (duplicate) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Bạn đã gửi yêu cầu xin ở ghép cho phòng này rồi");
+            }
+            RoomRequest pending = RoomRequest.builder()
+                    .type("ROOMMATE")
+                    .contractId(activeContract.getId())
+                    .tenantId(req.tenantId())
+                    .targetRoomId(req.targetRoomId())
+                    .currentRoomId(req.currentRoomId())
+                    .durationMonths(req.durationMonths())
+                    .note(req.note())
+                    .forfeitDeposit(false)
+                    .status("WAITING_ROOMMATES")
+                    .build();
+            RoomRequest saved = roomRequestRepository.save(pending);
+            enrichVoteState(saved, List.of(), residentIds.size());
+            Set<Long> residentSnapshot = new LinkedHashSet<>(residentIds);
+            CompletableFuture.runAsync(() -> notifyResidentsNewRoommateRequest(saved, residentSnapshot, room));
+            return Map.of("success", true, "data", saved);
         }
         RoomRequest pending = RoomRequest.builder()
                 .type(type)
@@ -565,5 +740,169 @@ public class ContractWorkflowController {
 
     private void manager(String roles) {
         com.rental.contract.config.ManagerAuthorization.requireManager(roles);
+    }
+
+    private Optional<Contract> resolveActiveRoomContract(Long contractId, Long roomId) {
+        if (contractId != null) {
+            Optional<Contract> byId = contractRepository.findById(contractId)
+                    .filter(c -> c.getStatus() == ContractStatus.ACTIVE);
+            if (byId.isPresent()) return byId;
+        }
+        if (roomId == null) return Optional.empty();
+        return contractRepository.findByRoomId(roomId).stream()
+                .filter(c -> c.getStatus() == ContractStatus.ACTIVE)
+                .findFirst();
+    }
+
+    private List<TenantClient.Member> fetchMembersSafely() {
+        try {
+            var res = tenants.getMembers();
+            return res != null && res.getData() != null ? res.getData() : List.of();
+        } catch (Exception ex) {
+            log.debug("Failed to fetch room members: {}", ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private Map<Long, TenantDto> resolveTenantsById() {
+        try {
+            var res = tenants.getTenants();
+            if (res == null || res.getData() == null) return Map.of();
+            return res.getData().stream()
+                    .filter(t -> t.getId() != null)
+                    .collect(Collectors.toMap(TenantDto::getId, t -> t, (a, b) -> a));
+        } catch (Exception ex) {
+            log.debug("Failed to fetch tenants list: {}", ex.getMessage());
+            return Map.of();
+        }
+    }
+
+    private RoomDto fetchRoomSafely(Long roomId) {
+        if (roomId == null) return null;
+        try {
+            var res = rooms.getRoomById(roomId);
+            return res != null ? res.getData() : null;
+        } catch (Exception ex) {
+            log.debug("Failed to fetch room {}: {}", roomId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private Set<Long> resolveActiveResidentTenantIds(Contract activeContract, List<TenantClient.Member> allMembers) {
+        Set<Long> ids = new LinkedHashSet<>();
+        if (activeContract == null) return ids;
+        if (activeContract.getTenantId() != null) {
+            ids.add(activeContract.getTenantId());
+        }
+        if (allMembers != null) {
+            for (TenantClient.Member m : allMembers) {
+                if ("ACTIVE".equals(m.status())
+                        && Objects.equals(activeContract.getId(), m.contractId())
+                        && Objects.equals(activeContract.getRoomId(), m.roomId())
+                        && m.tenantId() != null) {
+                    ids.add(m.tenantId());
+                }
+            }
+        }
+        return ids;
+    }
+
+    private void enrichVoteState(RoomRequest req, List<RoomRequestVote> votes, int requiredVotes) {
+        List<Map<String, Object>> list = votes.stream()
+                .map(v -> Map.<String, Object>of(
+                        "userId", v.getUserId(),
+                        "approved", Boolean.TRUE.equals(v.getApproved())))
+                .toList();
+        req.setRoommateVotes(list);
+        if ("ROOMMATE".equals(req.getType())) {
+            int approved = (int) votes.stream().filter(v -> Boolean.TRUE.equals(v.getApproved())).count();
+            req.setApprovedVotes(approved);
+            if (requiredVotes > 0) {
+                req.setRequiredVotes(requiredVotes);
+            }
+        }
+    }
+
+    private void notifyResidentsNewRoommateRequest(RoomRequest request, Set<Long> residentTenantIds, RoomDto room) {
+        Map<Long, TenantDto> tenantsById = resolveTenantsById();
+        TenantDto applicant = tenantsById.get(request.getTenantId());
+        String applicantName = applicant != null && applicant.getFullName() != null
+                ? applicant.getFullName() : "Khách #" + request.getTenantId();
+        String roomLabel = room != null && room.getRoomNumber() != null ? room.getRoomNumber() : "#" + request.getTargetRoomId();
+        String housePart = room != null && room.getBoardingHouseName() != null ? " (" + room.getBoardingHouseName() + ")" : "";
+        String title = "Có người xin vào ở ghép Phòng " + roomLabel;
+        String content = applicantName + " muốn xin vào ở ghép Phòng " + roomLabel + housePart
+                + ". Vui lòng mở Cổng Khách Thuê để biểu quyết Đồng ý hoặc Từ chối.";
+        for (Long tenantId : residentTenantIds) {
+            TenantDto resident = tenantsById.get(tenantId);
+            if (resident != null && resident.getUserId() != null) {
+                sendNotification(resident.getUserId(), title, content, "ROOMMATE_VOTE");
+            }
+        }
+    }
+
+    private void notifyLandlordAndApplicantRoommatesApproved(RoomRequest request, RoomDto room) {
+        Map<Long, TenantDto> tenantsById = resolveTenantsById();
+        TenantDto applicant = tenantsById.get(request.getTenantId());
+        String applicantName = applicant != null && applicant.getFullName() != null
+                ? applicant.getFullName() : "Khách #" + request.getTenantId();
+        String roomLabel = room != null && room.getRoomNumber() != null ? room.getRoomNumber() : "#" + request.getTargetRoomId();
+        if (room != null && room.getBoardingHouseOwnerId() != null) {
+            sendNotification(
+                    room.getBoardingHouseOwnerId(),
+                    "Đơn xin ở ghép Phòng " + roomLabel + " chờ duyệt",
+                    "Tất cả thành viên Phòng " + roomLabel + " đã biểu quyết tán thành cho " + applicantName
+                            + " vào ở ghép. Vui lòng vào Đơn cư dân & đặt cọc để phê duyệt.",
+                    "ROOMMATE_APPROVAL"
+            );
+        }
+        if (applicant != null && applicant.getUserId() != null) {
+            sendNotification(
+                    applicant.getUserId(),
+                    "Phòng " + roomLabel + " đã tán thành đơn xin ở ghép",
+                    "Tất cả thành viên Phòng " + roomLabel + " đã biểu quyết đồng ý! Đơn của bạn đã được chuyển sang chủ trọ chờ phê duyệt.",
+                    "ROOMMATE_VOTE"
+            );
+        }
+    }
+
+    private void notifyApplicantRoommateOutcome(RoomRequest request, Contract contract, RoomDto room, boolean approved) {
+        Map<Long, TenantDto> tenantsById = resolveTenantsById();
+        TenantDto applicant = tenantsById.get(request.getTenantId());
+        if (applicant == null || applicant.getUserId() == null) return;
+        RoomDto resolvedRoom = room != null ? room : fetchRoomSafely(request.getTargetRoomId());
+        String roomLabel = resolvedRoom != null && resolvedRoom.getRoomNumber() != null
+                ? resolvedRoom.getRoomNumber() : "#" + request.getTargetRoomId();
+        if (approved) {
+            sendNotification(
+                    applicant.getUserId(),
+                    "Chúc mừng! Bạn đã được duyệt vào ở ghép Phòng " + roomLabel,
+                    "Chủ trọ đã phê duyệt yêu cầu ở ghép Phòng " + roomLabel + ". Bạn đã có thể xem giao diện Phòng của bạn ngay bây giờ!",
+                    "ROOMMATE_APPROVED"
+            );
+        } else {
+            sendNotification(
+                    applicant.getUserId(),
+                    "Yêu cầu xin ở ghép Phòng " + roomLabel + " không được chấp thuận",
+                    "Thành viên trong phòng hoặc quản lý đã từ chối yêu cầu xin ở ghép Phòng " + roomLabel + ".",
+                    "ROOMMATE_REJECTED"
+            );
+        }
+    }
+
+    private void sendNotification(Long userId, String title, String content, String type) {
+        if (userId == null || notificationServiceUrl == null || notificationServiceUrl.isBlank()) return;
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-User-Roles", "ROLE_ADMIN");
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(
+                    Map.of("userId", userId, "title", title, "content", content, "type", type),
+                    headers
+            );
+            restTemplate.postForObject(notificationServiceUrl + "/api/notifications", entity, Map.class);
+        } catch (Exception ex) {
+            log.warn("Failed to send {} notification to user {}: {}", type, userId, ex.getMessage());
+        }
     }
 }

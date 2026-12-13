@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Users,
   Plus,
@@ -92,9 +93,17 @@ export default function AdminLandlordsPage() {
     return { myHouses, houseCount, roomCount };
   };
 
+  const [searchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterPackage, setFilterPackage] = useState('ALL');
-  const [adminTab, setAdminTab] = useState('ACCOUNTS'); // 'ACCOUNTS' | 'KYC'
+  const [adminTab, setAdminTab] = useState(() => (searchParams.get('tab') === 'KYC' ? 'KYC' : 'ACCOUNTS')); // 'ACCOUNTS' | 'KYC'
+  const [previewKycPhoto, setPreviewKycPhoto] = useState(null);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'KYC') {
+      setAdminTab('KYC');
+    }
+  }, [searchParams]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showAiModal, setShowAiModal] = useState(false);
   const [resetPwdLandlord, setResetPwdLandlord] = useState(null);
@@ -452,12 +461,20 @@ try {
 
                     <td className="py-4 px-4">
                       <div className="flex items-center gap-1.5">
-                        <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-lg text-[10px] font-semibold border border-indigo-200">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewKycPhoto({ title: `CCCD Mặt trước — ${p.landlordName || p.fullName}`, url: p.cccdFrontUrl })}
+                          className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[10px] font-semibold border border-indigo-200 cursor-pointer transition"
+                        >
                           Mặt trước
-                        </span>
-                        <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded-lg text-[10px] font-semibold border border-indigo-200">
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewKycPhoto({ title: `CCCD Mặt sau — ${p.landlordName || p.fullName}`, url: p.cccdBackUrl })}
+                          className="px-2 py-0.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[10px] font-semibold border border-indigo-200 cursor-pointer transition"
+                        >
                           Mặt sau
-                        </span>
+                        </button>
                       </div>
                     </td>
 
@@ -645,14 +662,14 @@ try {
                           }`}
                         >
                           <Award className="w-3 h-3" />
-                          <span>{landlord.subscriptionPackage}</span>
+                          <span>{landlord.subscriptionPackage || landlord.packageCode || 'TRIAL'}</span>
                         </span>
                         <div className="text-[10px] text-slate-400">
                           Hạn mức:{' '}
                           <strong className="text-slate-700">
-                            {landlord.maxHousesLimit > 100
+                            {Number(landlord.maxHousesLimit) > 100
                               ? 'Không giới hạn'
-                              : `Tối đa ${landlord.maxHousesLimit} nhà trọ`}
+                              : `Tối đa ${landlord.maxHousesLimit ?? (landlord.packageCode === 'BASIC' ? 2 : 1)} nhà trọ`}
                           </strong>
                         </div>
                       </div>
@@ -680,6 +697,11 @@ try {
                       {landlord.status === 'ACTIVE' ? (
                         <span className="status-pill status-pill-success">
                           Hoạt Động
+                        </span>
+                      ) : landlord.status === 'PENDING_KYC' ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-200">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Chờ Duyệt KYC</span>
                         </span>
                       ) : landlord.status === 'TRIAL' ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-200">
@@ -986,6 +1008,46 @@ try {
               </button>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* Modal Xem Ảnh CCCD KYC */}
+      <Modal
+        isOpen={Boolean(previewKycPhoto)}
+        onClose={() => setPreviewKycPhoto(null)}
+        maxWidth="max-w-lg"
+      >
+        {previewKycPhoto && (
+          <div className="p-6 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm">{previewKycPhoto.title}</h3>
+              <button
+                type="button"
+                onClick={() => setPreviewKycPhoto(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {previewKycPhoto.url && (previewKycPhoto.url.startsWith('data:image') || previewKycPhoto.url.startsWith('http')) ? (
+              <div className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center max-h-96">
+                <img src={previewKycPhoto.url} alt={previewKycPhoto.title} className="max-h-96 w-auto object-contain" />
+              </div>
+            ) : (
+              <div className="p-6 text-center text-xs text-slate-500 bg-slate-50 rounded-2xl border border-slate-200">
+                Không có ảnh CCCD tải lên trực tiếp cho hồ sơ này.
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPreviewKycPhoto(null)}
+                className="px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
         )}
       </Modal>
     </div>

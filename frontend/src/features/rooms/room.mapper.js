@@ -10,8 +10,18 @@ export const roomPayload = input => ({
   ...(input.image !== undefined || input.imageUrl !== undefined ? { imageUrl: input.image ?? input.imageUrl } : {}),
 });
 
-export function mapRoom(room, houses, contracts) {
+export function mapRoom(room, houses, contracts, roomMembers = []) {
   const house = houses.find(house => house.id === room.boardingHouseId);
+  const activeContracts = contracts.filter(contract => contract.roomId === room.id && contract.status === 'ACTIVE');
+  const activeContractIds = new Set(activeContracts.map(c => String(c.id)));
+  const residentIds = new Set([
+    ...activeContracts.map(c => c.tenantId).filter(v => v != null).map(String),
+    ...roomMembers
+      .filter(m => m.roomId === room.id && m.status !== 'MOVED_OUT' && (m.contractId == null || activeContractIds.has(String(m.contractId))))
+      .map(m => m.tenantId)
+      .filter(v => v != null)
+      .map(String),
+  ]);
   return {
     ...room,
     amenities: amenityNames(room.amenities),
@@ -21,6 +31,6 @@ export function mapRoom(room, houses, contracts) {
     floor: `Tầng ${room.floorNumber || 1}`,
     house: house?.name || room.boardingHouseName,
     houseCode: house?.code,
-    occupants: contracts.filter(contract => contract.roomId === room.id && contract.status === 'ACTIVE').length,
+    occupants: residentIds.size,
   };
 }

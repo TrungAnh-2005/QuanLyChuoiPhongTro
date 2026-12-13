@@ -2,14 +2,18 @@ package com.rental.billing.listener;
 
 import com.rental.billing.config.RabbitMQConfig;
 import com.rental.billing.dto.event.PaymentEventDTO;
-import com.rental.billing.entity.Invoice;
 import com.rental.billing.entity.InvoiceStatus;
 import com.rental.billing.repository.InvoiceRepository;
+import com.rental.billing.repository.SaasInvoiceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestTemplate;
+
+import java.time.LocalDateTime;
+import java.util.Map;
 
 @Slf4j
 @Component
@@ -17,12 +21,53 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentEventListener {
 
     private final InvoiceRepository invoiceRepository;
+    private final SaasInvoiceRepository saasInvoiceRepository;
+    private final RestTemplate restTemplate = new RestTemplate();
 
-    @Transactional
+    @Value("${services.auth.url:http://127.0.0.1:8081}")
+    private String authServiceUrl;
+
     @RabbitListener(queues = RabbitMQConfig.QUEUE_BILLING_PAYMENT)
     public void handlePaymentCompleted(PaymentEventDTO event) {
-        log.info("[RABBITMQ] Received payment.completed event for invoice ID: {}, amount: {}",
-                event.getInvoiceId(), event.getAmount());
+        log.info("[RABBITMQ] Received payment.completed event for invoice ID: {}, type: {}, amount: {}",
+                event.getInvoiceId(), event.getInvoiceType(), event.getAmount());
+
+        if ("DEPOSIT".equalsIgnoreCase(event.getInvoiceType())) {
+            log.info("[RABBITMQ] Skipping DEPOSIT payment event in billing-service (handled by contract-service), requestId: {}",
+                    event.getInvoiceId());
+            return;
+        }
+
+        if ("SAAS".equalsIgnoreCase(event.getInvoiceType())) {
+            saasInvoiceRepository.findById(event.getInvoiceId()).ifPresent(saasInvoice -> {
+                saasInvoice.setStatus("PAID");
+                saasInvoice.setPaidAt(LocalDateTime.now());
+                String methodLabel = event.getPaymentMethod() != null ? event.getPaymentMethod() : "VNPAY";
+                if (event.getTransactionCode() != null && !event.getTransactionCode().isBlank()) {
+                    methodLabel = methodLabel + " (" + event.getTransactionCode() + ")";
+                }
+                saasInvoice.setPaymentMethod(methodLabel);
+                saasInvoiceRepository.save(saasInvoice);
+                saasInvoiceRepository.deleteOtherUnpaid(saasInvoice.getLandlordId(), saasInvoice.getId());
+                log.info("[RABBITMQ] Updated SaaS invoice ID: {} to PAID", saasInvoice.getId());
+
+                if (saasInvoice.getLandlordId() != null && saasInvoice.getPackageCode() != null) {
+                    try {
+                        restTemplate.postForObject(
+                                authServiceUrl + "/internal/accounts/" + saasInvoice.getLandlordId() + "/activate-package",
+                                Map.of("packageCode", saasInvoice.getPackageCode()),
+                                Map.class
+                        );
+                        log.info("[RABBITMQ] Activated package {} for landlord {}",
+                                saasInvoice.getPackageCode(), saasInvoice.getLandlordId());
+                    } catch (Exception ex) {
+                        log.warn("[RABBITMQ] Failed to activate package {} for landlord {}: {}",
+                                saasInvoice.getPackageCode(), saasInvoice.getLandlordId(), ex.getMessage());
+                    }
+                }
+            });
+            return;
+        }
 
         invoiceRepository.findById(event.getInvoiceId()).ifPresent(invoice -> {
             if (event.getAmount() != null && event.getAmount().compareTo(invoice.getTotalAmount()) >= 0) {

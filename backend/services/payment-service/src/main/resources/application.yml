@@ -31,9 +31,9 @@ rental:
     routing-key:
       payment-completed: payment.completed
   vnpay:
-    tmn-code: ${VNPAY_TMN_CODE:JDWJCCLC}
-    hash-secret: ${VNPAY_HASH_SECRET:RFQIDMWHCGBYGTCJPIGLEVGQGNQKAJGM}
-    pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
+    tmn-code: ${VNPAY_TMN_CODE:5M743X4I}
+    hash-secret: ${VNPAY_HASH_SECRET:ZGVQTQLQSQBWDYIYQPVJLHBCYKKFBSHX}
+    pay-url: ${VNPAY_PAY_URL:https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html}
     return-url: ${VNPAY_RETURN_URL:http://localhost:5173/payment/vnpay-return}
   momo:
     partner-code: ${MOMO_PARTNER_CODE:MOMO}

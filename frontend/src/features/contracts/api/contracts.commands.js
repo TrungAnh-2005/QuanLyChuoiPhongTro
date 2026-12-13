@@ -6,6 +6,7 @@ export function createContractsCommands({ api, create, data, find, findRoommateS
     voteRoommateRequest: (id, _name, approved) => request('post', `/contracts/requests/${id}/vote`, { approved }),
     submitRoomRequest: input => create('roomRequests', { type: input.type === 'NEW_RENT' || input.type === 'HOLD' ? 'RENT' : input.type, tenantId: tenantId(input), targetRoomId: input.targetRoomId || room(input.targetRoom || input.room).id, currentRoomId: input.currentRoom ? room(input.currentRoom).id : null, contractId: ['RENT', 'NEW_RENT', 'HOLD'].includes(input.type) ? undefined : (input.contractId || view.contracts.find(c => c.tenantId === tenantId(input) && c.status === 'ACTIVE')?.id), durationMonths: input.durationMonths || 12, note: input.note || input.reason || '' }),
     approveRoomRequest: id => request('post', `/contracts/requests/${id}/approve`, {}),
+    approveRoomRequestDeposit: id => request('post', `/contracts/requests/${id}/approve-deposit`, {}),
     getRoomRequestReceipts: async id => data(await api.get(`/contracts/requests/${id}/receipts`)),
     confirmRoomRequestDeposit: async (id, input) => {
       try { return await request('post', `/contracts/requests/${id}/deposit`, { amount: Number(input.amount), receiptReference: input.receiptReference }); }

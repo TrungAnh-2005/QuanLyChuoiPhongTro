@@ -10,19 +10,56 @@ import {
   CheckCheck,
   Building2,
   Zap,
-  Menu
+  Menu,
+  ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../../features/auth/AuthContext';
 import { useData } from '../../shared/data/RentalDataContext';
 import { Link } from 'react-router-dom';
 
-export default function Navbar({ onOpenMobileMenu = () => {} }) {
+function formatNotificationTime(raw) {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} • ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+function resolveNotificationLink(n, invoicePath, role) {
+  const titleUpper = (n.title || '').toUpperCase();
+  if (n.type === 'KYC_PENDING' || titleUpper.includes('KYC')) return '/admin/landlords?tab=KYC';
+  if (n.type === 'HOUSE_PENDING' || titleUpper.includes('DUYỆT CƠ SỞ') || titleUpper.includes('CƠ SỞ TRỌ MỚI')) return '/admin/houses';
+  if (n.type === 'HOUSE_DELETED' || titleUpper.includes('XÓA CƠ SỞ')) return '/admin/houses';
+  if (n.type === 'HOUSE_APPROVED') return '/houses';
+  if (n.type === 'DEPOSIT_REQUEST' || titleUpper.includes('YÊU CẦU ĐẶT CỌC') || titleUpper.includes('ĐẶT CỌC MỚI')) return '/rooms?openRequests=1';
+  if (n.type === 'DEPOSIT_APPROVED' || titleUpper.includes('XÁC NHẬN CHO ĐẶT CỌC')) return '/rooms?payDeposit=1';
+  if (n.type === 'DEPOSIT_PAID') return role === 'STAFF' ? '/rooms' : '/';
+  if (n.type === 'ROOMMATE_VOTE' || n.type === 'ROOMMATE_APPROVED') return '/';
+  if (n.type === 'ROOMMATE_REJECTED') return '/rooms';
+  if (n.type === 'ROOMMATE_APPROVAL' || titleUpper.includes('XIN Ở GHÉP')) return '/rooms?openRequests=1';
+  if (n.type === 'INVOICE') return invoicePath;
+  return '/';
+}
+
+export default function Navbar({ onOpenMobileMenu = () => { } }) {
   const { user, logout, switchRole, testMode } = useAuth();
   const dataContext = useData() || {};
   const role = user?.role || 'ADMIN';
 
   const invoicePath = role === 'ADMIN' ? '/admin/saas-invoices' : '/invoices';
-  const notifications = (dataContext.notifications || []).map(n => ({ ...n, desc: n.content, time: n.createdAt, link: n.type === 'INVOICE' ? invoicePath : '/' }));
+  const notifications = [...(dataContext.notifications || [])]
+    .sort((a, b) => {
+      const tDiff = (Date.parse(b.createdAt || b.sentAt || 0) || 0) - (Date.parse(a.createdAt || a.sentAt || 0) || 0);
+      if (tDiff !== 0) return tDiff;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    })
+    .map(n => ({
+      ...n,
+      read: Boolean(n.isRead || n.read),
+      desc: n.content,
+      time: formatNotificationTime(n.createdAt || n.sentAt),
+      link: resolveNotificationLink(n, invoicePath, role)
+    }));
 
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef(null);
@@ -96,12 +133,12 @@ export default function Navbar({ onOpenMobileMenu = () => {} }) {
                   r,
                   r === 'TENANT' && defaultTenant
                     ? {
-                        id: defaultTenant.id,
-                        fullName: defaultTenant.fullName,
-                        email: defaultTenant.email,
-                        room: defaultTenant.room,
-                        rooms: defaultTenant.rooms
-                      }
+                      id: defaultTenant.id,
+                      fullName: defaultTenant.fullName,
+                      email: defaultTenant.email,
+                      room: defaultTenant.room,
+                      rooms: defaultTenant.rooms
+                    }
                     : {}
                 );
               }}
@@ -165,29 +202,28 @@ export default function Navbar({ onOpenMobileMenu = () => {} }) {
                       key={notif.id}
                       to={notif.link}
                       onClick={async () => {
-try {
+                        try {
 
-                        await markSingleAsRead(notif.id);
-                        setShowDropdown(false);
-                        const isReqNotif =
-                          (notif.link && notif.link.includes('action=review-requests')) ||
-                          String(notif.id).includes('-req-') ||
-                          (notif.title && (
-                            notif.title.includes('thuê') ||
-                            notif.title.includes('đăng ký') ||
-                            notif.title.includes('gia hạn') ||
-                            notif.title.includes('trả phòng') ||
-                            notif.title.includes('ở ghép')
-                          ));
-                        if (isReqNotif) {
-                          window.dispatchEvent(new CustomEvent('rental:open-requests-manager', { detail: { notif } }));
-                        }
+                          await markSingleAsRead(notif.id);
+                          setShowDropdown(false);
+                          const isReqNotif =
+                            (notif.link && notif.link.includes('action=review-requests')) ||
+                            String(notif.id).includes('-req-') ||
+                            (notif.title && (
+                              notif.title.includes('thuê') ||
+                              notif.title.includes('đăng ký') ||
+                              notif.title.includes('gia hạn') ||
+                              notif.title.includes('trả phòng') ||
+                              notif.title.includes('ở ghép')
+                            ));
+                          if (isReqNotif) {
+                            window.dispatchEvent(new CustomEvent('rental:open-requests-manager', { detail: { notif } }));
+                          }
 
-} catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", {detail:error.message})); return {success:false,error:error.message}; }
-}}
-                      className={`p-3 sm:p-3.5 flex items-start gap-2.5 sm:gap-3 transition-colors hover:bg-slate-50 block ${
-                        !notif.read ? 'bg-purple-50/40' : ''
-                      }`}
+                        } catch (error) { window.dispatchEvent(new CustomEvent("rental:api-error", { detail: error.message })); return { success: false, error: error.message }; }
+                      }}
+                      className={`p-3 sm:p-3.5 flex items-start gap-2.5 sm:gap-3 transition-colors hover:bg-slate-50 block ${!notif.read ? 'bg-purple-50/40' : ''
+                        }`}
                     >
                       <div className="mt-0.5 shrink-0">
                         {notif.type === 'URGENT' && (
@@ -213,6 +249,36 @@ try {
                         {notif.type === 'PRICE_CHANGE' && (
                           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
                             <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {notif.type === 'KYC_PENDING' && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
+                            <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {notif.type === 'HOUSE_PENDING' && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                            <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {notif.type === 'HOUSE_DELETED' && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                            <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {(notif.type === 'HOUSE_APPROVED' || notif.type === 'DEPOSIT_APPROVED' || notif.type === 'DEPOSIT_PAID' || notif.type === 'ROOMMATE_APPROVED') && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                            <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {(notif.type === 'DEPOSIT_REQUEST' || notif.type === 'ROOMMATE_APPROVAL' || notif.type === 'ROOMMATE_VOTE') && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                            <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {notif.type === 'ROOMMATE_REJECTED' && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                            <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
                         )}
                         {(notif.type === 'SYSTEM' || notif.type === 'NOTICE') && (

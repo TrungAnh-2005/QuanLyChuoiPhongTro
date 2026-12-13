@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useData } from '../../shared/data/RentalDataContext';
+import { CccdPhotoGallery, isValidCccdPhotoUrl } from './ResidentCccdModal.jsx';
 
 export default function RoomMemberActions({ room }) {
   const { tenants = [], contracts = [], roomMembers = [], addRoomMember, removeRoomMember, updateTemporaryResidence } = useData();
@@ -19,6 +20,20 @@ export default function RoomMemberActions({ room }) {
     {members.map(member => <div key={member.id} className="border rounded p-3 space-y-2">
       <p className="font-bold">{member.fullName} · {member.roleInRoom === 'REPRESENTATIVE' ? 'Đại diện hợp đồng' : 'Ở ghép'}</p>
       <p>SĐT: {tenants.find(tenant => tenant.id === member.tenantId)?.phone || 'Chưa cung cấp'} · CCCD: {member.cccd || 'Chưa cung cấp'}</p>
+      {(isValidCccdPhotoUrl(member.cccdFrontUrl) || isValidCccdPhotoUrl(member.cccdBackUrl)) && (
+        <details className="bg-slate-50 rounded-lg border border-slate-200 p-2">
+          <summary className="text-xs font-bold text-indigo-700 cursor-pointer">
+            Xem ảnh CCCD ({isValidCccdPhotoUrl(member.cccdFrontUrl) && isValidCccdPhotoUrl(member.cccdBackUrl) ? '2 mặt' : '1 mặt'})
+          </summary>
+          <div className="mt-2">
+            <CccdPhotoGallery
+              frontUrl={member.cccdFrontUrl}
+              backUrl={member.cccdBackUrl}
+              heightClass="h-28"
+            />
+          </div>
+        </details>
+      )}
       <label>Tạm trú
         <select aria-label={`Tạm trú của ${member.fullName}`} disabled={busy} value={member.temporaryResidenceStatus || 'NOT_REGISTERED'} onChange={event => perform(() => updateTemporaryResidence(member.id, event.target.value))} className="border rounded p-1 ml-2">
           <option value="NOT_REGISTERED">Chưa đăng ký</option>

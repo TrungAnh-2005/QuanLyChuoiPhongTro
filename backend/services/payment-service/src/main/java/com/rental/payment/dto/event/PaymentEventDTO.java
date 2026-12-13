@@ -20,4 +20,6 @@ public class PaymentEventDTO implements Serializable {
     private String paymentMethod;
     private LocalDateTime paymentDate;
     private String payerName;
+    private String invoiceType;
+    private String transactionCode;
 }

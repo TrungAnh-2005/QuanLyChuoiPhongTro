@@ -64,7 +64,7 @@ public class GlobalExceptionHandler {
 
         ErrorResponse response = ErrorResponse.builder()
                 .success(false)
-                .message("Invalid username or password")
+                .message("Sai tên đăng nhập hoặc mật khẩu.")
                 .errorCode("INVALID_CREDENTIALS")
                 .timestamp(Instant.now().toString())
                 .requestId(requestId)

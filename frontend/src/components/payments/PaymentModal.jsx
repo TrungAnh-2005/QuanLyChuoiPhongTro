@@ -96,8 +96,8 @@ export default function PaymentModal({
 
   // Cấu hình Sandbox tùy chỉnh
   const [showConfigModal, setShowConfigModal] = useState(false);
-  const [vnpayTmn, setVnpayTmn] = useState(() => getVNPayConfig().tmnCode || 'JDWJCCLC');
-  const [vnpaySecret, setVnpaySecret] = useState(() => getVNPayConfig().hashSecret || 'RFQIDMWHCGBYGTCJPIGLEVGQGNQKAJGM');
+  const [vnpayTmn, setVnpayTmn] = useState(() => getVNPayConfig().tmnCode || '5M743X4I');
+  const [vnpaySecret, setVnpaySecret] = useState(() => getVNPayConfig().hashSecret || 'ZGVQTQLQSQBWDYIYQPVJLHBCYKKFBSHX');
   const [momoPartner, setMomoPartner] = useState(() => getMoMoConfig().partnerCode || 'MOMO');
   const [configToast, setConfigToast] = useState(null);
 
@@ -121,8 +121,13 @@ export default function PaymentModal({
     String(invoice.code).includes('HD-SAAS')
   );
 
+  const isDeposit = Boolean(
+    invoice.isDeposit ||
+    invoice.type === 'DEPOSIT'
+  );
+
   const invoiceTotal = Number(invoice.total ?? invoice.totalAmount ?? invoice.amount ?? 0);
-  const invoiceCode = invoice.code || (isSaas ? 'HD-SAAS' : 'HD');
+  const invoiceCode = invoice.code || (isDeposit ? `DATCOC${invoice.id}` : isSaas ? 'HD-SAAS' : 'HD');
   const invoiceRoom = isSaas ? (invoice.packageName || invoice.packageCode || 'Gói Bản Quyền SaaS') : (invoice.room || 'Phòng');
   const invoiceTenant = isSaas ? (invoice.providerName || 'CTCP SaaS Trọ Việt (Web Admin)') : (invoice.tenant || invoice.landlordName || 'Khách thuê');
 
@@ -131,7 +136,7 @@ export default function PaymentModal({
     bankName: sepayBank || sepayCfg.bank || '',
     accountNumber: sepayAcc || sepayCfg.accountNumber || '',
     accountName: sepayCfg.accountName || '',
-    content: isSaas ? invoiceCode : `${invoiceCode} ${invoiceRoom}`.replace(/\s+/g, ' ').trim()
+    content: (isSaas || isDeposit) ? invoiceCode : `${invoiceCode} ${invoiceRoom}`.replace(/\s+/g, ' ').trim()
   };
 
   // Tự động lắng nghe SePay ngầm: Khi chuyển khoản xong -> Tự gạch nợ thành công tức thì!
@@ -144,6 +149,7 @@ export default function PaymentModal({
         const res = await checkSePayTransaction({
           invoiceId: invoice.id,
           invoiceCode,
+          invoiceType: isDeposit ? 'DEPOSIT' : 'ROOM',
           amount: invoiceTotal,
           accountNumber: bankInfo.accountNumber,
           sinceTimestamp: modalOpenedAt.current
@@ -171,7 +177,7 @@ export default function PaymentModal({
       isMounted = false;
       clearInterval(pollTimer);
     };
-  }, [isOpen, isDone, isSaas, method, invoiceCode, invoiceTotal, bankInfo.accountNumber, invoice, onSuccess]);
+  }, [isOpen, isDone, isSaas, isDeposit, method, invoiceCode, invoiceTotal, bankInfo.accountNumber, invoice, onSuccess]);
 
   // 1. Mở cổng VNPay Sandbox bên ngoài trực tiếp
   const handleOpenVNPaySandbox = async () => {
@@ -184,7 +190,7 @@ export default function PaymentModal({
           code: invoiceCode,
           room: invoiceRoom,
           total: invoiceTotal,
-          type: isSaas ? 'SAAS' : 'ROOM',
+          type: isDeposit ? 'DEPOSIT' : isSaas ? 'SAAS' : 'ROOM',
           packageCode: invoice.packageCode || (isSaas ? 'ENTERPRISE' : null),
           packageName: invoice.packageName,
           landlordId: invoice.landlordId || 1,
@@ -196,7 +202,11 @@ export default function PaymentModal({
       const paymentUrl = await createVNPayPaymentUrl({
         invoiceId: invoice.id || invoice.room || invoice.code || '101',
         amount: invoiceTotal,
-        orderInfo: isSaas ? `Nop cuoc SaaS ${invoiceCode}` : `Thanh toan ${invoiceCode} ${invoiceRoom}`,
+        orderInfo: isDeposit
+          ? `Dat coc ${invoiceRoom} DEPOSIT ${invoiceCode}`
+          : isSaas
+            ? `Nop cuoc SaaS ${invoiceCode}`
+            : `Thanh toan ${invoiceCode} ${invoiceRoom}`,
         bankCode: 'NCB'
       });
       window.location.href = paymentUrl;
@@ -217,7 +227,7 @@ export default function PaymentModal({
           code: invoiceCode,
           room: invoiceRoom,
           total: invoiceTotal,
-          type: isSaas ? 'SAAS' : 'ROOM',
+          type: isDeposit ? 'DEPOSIT' : isSaas ? 'SAAS' : 'ROOM',
           packageCode: invoice.packageCode || (isSaas ? 'ENTERPRISE' : null),
           packageName: invoice.packageName,
           landlordId: invoice.landlordId || 1,
@@ -229,7 +239,11 @@ export default function PaymentModal({
       const payUrl = await createMoMoPaymentUrl({
         invoiceId: invoice.id || invoice.room || invoice.code || '101',
         amount: invoiceTotal,
-        orderInfo: isSaas ? `Nop cuoc SaaS ${invoiceCode}` : `Thanh toan ${invoiceCode} ${invoiceRoom}`
+        orderInfo: isDeposit
+          ? `Dat coc ${invoiceRoom} DEPOSIT ${invoiceCode}`
+          : isSaas
+            ? `Nop cuoc SaaS ${invoiceCode}`
+            : `Thanh toan ${invoiceCode} ${invoiceRoom}`
       });
       setIsRedirecting(false);
       if (payUrl) {
@@ -266,7 +280,8 @@ export default function PaymentModal({
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
-                Hóa đơn <span className="font-mono font-bold text-purple-700">{invoiceCode}</span> • {invoiceRoom} ({invoiceTenant})
+                {isDeposit ? 'Tiền cọc thuê phòng (1 tháng)' : 'Hóa đơn'}{' '}
+                <span className="font-mono font-bold text-purple-700">{invoiceCode}</span> • {invoiceRoom} ({invoiceTenant})
               </p>
             </div>
           </div>
@@ -301,7 +316,9 @@ export default function PaymentModal({
                   Thanh Toán Thành Công!
                 </h3>
                 <p className="text-xs text-slate-600 mt-1">
-                  Hóa đơn <strong className="text-teal-700">{invoice.code}</strong> ({invoiceRoom}) đã được SePay ghi nhận và gạch nợ thành công!
+                  {isDeposit
+                    ? <>Tiền cọc <strong className="text-teal-700">{invoiceCode}</strong> ({invoiceRoom}) đã được ghi nhận và hợp đồng thuê phòng đã kích hoạt!</>
+                    : <>Hóa đơn <strong className="text-teal-700">{invoice.code}</strong> ({invoiceRoom}) đã được SePay ghi nhận và gạch nợ thành công!</>}
                 </p>
                 {detectedTx && (
                   <div className="mt-3 p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-[11px] text-emerald-800 text-left space-y-1 font-mono">
@@ -872,7 +889,7 @@ export default function PaymentModal({
                     required
                     value={vnpayTmn}
                     onChange={(e) => setVnpayTmn(e.target.value)}
-                    placeholder="2QXUI4B4"
+                    placeholder="5M743X4I"
                     className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-xl font-mono text-xs font-bold text-slate-800"
                   />
                 </div>
@@ -883,7 +900,7 @@ export default function PaymentModal({
                     required
                     value={vnpaySecret}
                     onChange={(e) => setVnpaySecret(e.target.value)}
-                    placeholder="RAOCTNVARZPHNZRFLKJVAGYUYGRDYNNX"
+                    placeholder="ZGVQTQLQSQBWDYIYQPVJLHBCYKKFBSHX"
                     className="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-xl font-mono text-xs font-bold text-slate-800"
                   />
                 </div>

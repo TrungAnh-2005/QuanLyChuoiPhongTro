@@ -40,6 +40,7 @@ export default function StaffRoomsPage() {
     updateRoomStatus,
     roomRequests = [],
     approveRoomRequest,
+    approveRoomRequestDeposit,
     rejectRoomRequest,
     confirmRoomRequestDeposit,
     cancelRentalRequest,
@@ -118,6 +119,17 @@ export default function StaffRoomsPage() {
   const [roomEditor, setRoomEditor] = useState(null);
   const editingRoom = roomEditor?.room;
   const [showRequestsManager, setShowRequestsManager] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('openRequests') === '1') {
+      setShowRequestsManager(true);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('openRequests');
+        return next;
+      }, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [requestRoomFilter, setRequestRoomFilter] = useState(null);
   const [maintenanceRoom, setMaintenanceRoom] = useState(null);
   const [selectedRoomForMembers, setSelectedRoomForMembers] = useState(null);
@@ -412,6 +424,7 @@ try {
           reviewingRequest={reviewingRequest}
           roomRequests={managerRequests}
           confirmRoomRequestDeposit={confirmRoomRequestDeposit}
+          approveRoomRequestDeposit={approveRoomRequestDeposit}
           cancelRentalRequest={cancelRentalRequest}
           approveRoomRequest={approveRoomRequest}
           moveOutSettlements={staffPendingQueues.pendingSettlements}

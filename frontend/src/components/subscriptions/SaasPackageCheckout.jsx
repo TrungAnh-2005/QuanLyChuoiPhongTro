@@ -8,13 +8,15 @@ const paymentLabels = { VNPAY: 'Cổng VNPay', MOMO: 'Ví MoMo' };
 
 export default function SaasPackageCheckout({ isOpen, onClose, currentLandlord, initialPackageCode = 'ENTERPRISE', onPaid }) {
   const { user } = useAuth();
-  const { createSaasInvoice, paySaasInvoice, updateLandlordPackage } = useData();
+  const { saasInvoices = [], createSaasInvoice, cancelSaasInvoice, paySaasInvoice, updateLandlordPackage } = useData();
   const [invoice, setInvoice] = useState(null);
-  const landlordId = currentLandlord?.id || (user?.username === 'staff2' ? 2 : 1);
+  const landlordId = currentLandlord?.id || user?.id || (user?.username === 'staff2' ? 2 : 1);
+  const existingUnpaidInvoice = (saasInvoices || []).find(
+    (inv) => inv.status !== 'PAID' && (inv.landlordId === landlordId || (user?.username && inv.landlordUsername === user.username))
+  ) || null;
 
   async function confirmPurchase(plan) {
     try {
-      onClose();
       const now = Date.now();
       const draft = {
         id: `SAAS-${now}`,
@@ -33,8 +35,10 @@ export default function SaasPackageCheckout({ isOpen, onClose, currentLandlord, 
         status: 'UNPAID',
         isSaas: true,
       };
-      const created = await createSaasInvoice?.(draft);
-      setInvoice(created || draft);
+      const res = await createSaasInvoice?.(draft);
+      const created = res?.data || res || draft;
+      onClose();
+      setInvoice({ ...created, amount: created.amount ?? plan.amount, total: created.amount ?? plan.amount, isSaas: true });
     } catch (error) {
       window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
       return { success: false, error: error.message };
@@ -61,6 +65,12 @@ export default function SaasPackageCheckout({ isOpen, onClose, currentLandlord, 
         onClose={onClose}
         currentLandlord={currentLandlord}
         initialPackageCode={initialPackageCode}
+        existingUnpaidInvoice={existingUnpaidInvoice}
+        onPayExistingInvoice={(inv) => {
+          onClose();
+          setInvoice({ ...inv, amount: inv.amount ?? inv.total, total: inv.amount ?? inv.total, isSaas: true });
+        }}
+        onCancelUnpaidInvoice={(id) => cancelSaasInvoice?.(id)}
         onConfirmPurchase={confirmPurchase}
       />
       <PaymentModal isOpen={!!invoice} onClose={() => setInvoice(null)} onSuccess={confirmPayment} invoice={invoice || undefined} />

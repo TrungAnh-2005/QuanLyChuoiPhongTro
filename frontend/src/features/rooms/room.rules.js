@@ -8,7 +8,7 @@ export const isRoomLocked = room => room?.status === 'LOCKED';
 export const isRoomHolding = room => room?.status === 'HOLDING';
 export const isRoomMaintenance = room => room?.status === 'MAINTENANCE' || room?.maintenanceRequestId != null;
 export const roomStatusLabel = status => ({ AVAILABLE: 'Còn trống', HOLDING: 'Đặt cọc', OCCUPIED: 'Đang thuê', LOCKED: 'Tạm khóa', MAINTENANCE: 'Bảo trì' }[status] || status);
-export const requestStatusLabel = status => ({ HOLDING: 'Đặt cọc', PENDING: 'Chờ duyệt', APPROVED: 'Đã hoàn tất', REJECTED: 'Đã từ chối', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn', WAITING_ROOMMATES: 'Chờ ý kiến ở ghép' }[status] || status);
+export const requestStatusLabel = status => ({ HOLDING: 'Đặt cọc', PENDING: 'Chờ duyệt', ROOMMATES_APPROVED: 'Phòng đã tán thành • Chờ chủ trọ duyệt', APPROVED: 'Đã hoàn tất', REJECTED: 'Đã từ chối', CANCELLED: 'Đã hủy', EXPIRED: 'Hết hạn', WAITING_ROOMMATES: 'Chờ phòng biểu quyết' }[status] || status);
 export const isRentalRequest = request => ['RENT', 'RENTAL', 'NEW_RENT', 'HOLD'].includes(request?.type);
 export const depositProgress = request => {
   const required = Number(request?.requiredDepositAmount ?? request?.rentalPriceSnapshot ?? 0);

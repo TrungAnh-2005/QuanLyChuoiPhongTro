@@ -70,18 +70,14 @@ export default function StaffDashboard() {
       const saved = JSON.stringify(apiBoardingHouses);
       const dynamicHouses = saved ? JSON.parse(saved) : [];
       const u = (user?.username || '').toLowerCase();
-      const isZeroSandbox = true;
       return dynamicHouses.filter((h) => {
         if (user?.isTestMode) return true;
+        if (h.ownerId != null && user?.id != null && String(h.ownerId) === String(user.id)) return true;
         const created = (h.createdBy || '').toLowerCase();
         const manager = (h.managerUsername || '').toLowerCase();
         if (created && created === u) return true;
         if (manager && manager === u) return true;
         if (user?.houseCode && h.code === user.houseCode) return true;
-        if (!isZeroSandbox) {
-          if (u === 'staff' && (h.code === 'CS-01' || !h.createdBy)) return true;
-          if (u === 'staff2' && h.code === 'CS-02') return true;
-        }
         return false;
       });
     } catch {
@@ -92,7 +88,7 @@ export default function StaffDashboard() {
   const staffHouseCodes = useMemo(() => staffManageableHouses.map((h) => h.code), [staffManageableHouses]);
 
   const scopedRooms = useMemo(() => {
-    if (staffHouseCodes.length === 0) return rooms;
+    if (staffHouseCodes.length === 0) return [];
     return rooms.filter((r) => staffHouseCodes.includes(r.houseCode));
   }, [rooms, staffHouseCodes]);
 
@@ -109,35 +105,19 @@ export default function StaffDashboard() {
     { name: 'Bảo Trì', value: maintenanceCount, color: '#f59e0b' },
   ];
 
-  const pendingMeterCount = invoices.filter((i) => {
-    if (staffHouseCodes.length > 0) {
-      const matchHouse = i.houseCode && staffHouseCodes.includes(i.houseCode);
-      const invRoom = (rooms || []).find((r) => r.number === i.room);
-      const matchRoom = invRoom && staffHouseCodes.includes(invRoom.houseCode);
-      if (!matchHouse && !matchRoom) return false;
-    }
-    return i.status === 'PENDING_METER';
-  }).length;
+  const invoiceBelongsToStaff = (inv) => {
+    if (staffHouseCodes.length === 0) return false;
+    if (inv.houseCode) return staffHouseCodes.includes(inv.houseCode);
+    if (inv.roomId == null) return false;
+    const invRoom = (rooms || []).find((r) => String(r.id) === String(inv.roomId));
+    return Boolean(invRoom && staffHouseCodes.includes(invRoom.houseCode));
+  };
 
-  const unpaidCount = invoices.filter((i) => {
-    if (staffHouseCodes.length > 0) {
-      const matchHouse = i.houseCode && staffHouseCodes.includes(i.houseCode);
-      const invRoom = (rooms || []).find((r) => r.number === i.room);
-      const matchRoom = invRoom && staffHouseCodes.includes(invRoom.houseCode);
-      if (!matchHouse && !matchRoom) return false;
-    }
-    return i.status === 'UNPAID';
-  }).length;
+  const pendingMeterCount = staffHouseCodes.length === 0 ? 0 : invoices.filter((i) => invoiceBelongsToStaff(i) && i.status === 'PENDING_METER').length;
 
-  const staffPaidInvoices = invoices.filter((i) => {
-    if (staffHouseCodes.length > 0) {
-      const matchHouse = i.houseCode && staffHouseCodes.includes(i.houseCode);
-      const invRoom = (rooms || []).find((r) => r.number === i.room);
-      const matchRoom = invRoom && staffHouseCodes.includes(invRoom.houseCode);
-      if (!matchHouse && !matchRoom) return false;
-    }
-    return i.status === 'PAID';
-  });
+  const unpaidCount = staffHouseCodes.length === 0 ? 0 : invoices.filter((i) => invoiceBelongsToStaff(i) && i.status === 'UNPAID').length;
+
+  const staffPaidInvoices = staffHouseCodes.length === 0 ? [] : invoices.filter((i) => invoiceBelongsToStaff(i) && i.status === 'PAID');
   const monthlyPaidRevenue = staffPaidInvoices.reduce((s, i) => s + (i.total || 0), 0);
 
   const billingMonthLabel = useMemo(() => {
@@ -146,21 +126,13 @@ export default function StaffDashboard() {
   }, [billingMonth]);
 
   const previousMonthPaidRevenue = useMemo(() => {
+    if (staffHouseCodes.length === 0) return 0;
     const match = String(billingMonth || '').match(/^(\d{4})-(\d{2})$/);
     if (!match) return 0;
     const prevDate = new Date(Number(match[1]), Number(match[2]) - 2, 1);
     const prevKey = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
     return (allInvoices || [])
-      .filter((i) => {
-        if (i.monthKey !== prevKey || i.status !== 'PAID') return false;
-        if (staffHouseCodes.length > 0) {
-          const matchHouse = i.houseCode && staffHouseCodes.includes(i.houseCode);
-          const invRoom = (rooms || []).find((r) => r.number === i.room);
-          const matchRoom = invRoom && staffHouseCodes.includes(invRoom.houseCode);
-          if (!matchHouse && !matchRoom) return false;
-        }
-        return true;
-      })
+      .filter((i) => i.monthKey === prevKey && i.status === 'PAID' && invoiceBelongsToStaff(i))
       .reduce((sum, i) => sum + (i.total || 0), 0);
   }, [allInvoices, billingMonth, staffHouseCodes, rooms]);
 
@@ -168,25 +140,42 @@ export default function StaffDashboard() {
     ? Math.round(((monthlyPaidRevenue - previousMonthPaidRevenue) / previousMonthPaidRevenue) * 1000) / 10
     : null;
 
-  const staffActiveTenants = tenants.filter((t) => {
+  const staffActiveTenants = staffHouseCodes.length === 0 ? [] : tenants.filter((t) => {
     if (t.status !== 'ACTIVE') return false;
     const tRoom = t.room || (t.rooms && t.rooms[0]);
     if (!tRoom) return false;
-    if (t.houseCode && staffHouseCodes.includes(t.houseCode)) return true;
-    const roomObj = (rooms || []).find((r) => r.number === tRoom);
-    return roomObj && staffHouseCodes.includes(roomObj.houseCode);
+    const activeCodes = Array.isArray(t.activeHouseCodes) && t.activeHouseCodes.length > 0
+      ? t.activeHouseCodes
+      : (t.houseCode ? [t.houseCode] : []);
+    return activeCodes.some((code) => staffHouseCodes.includes(code));
   });
   const activeTenantsCount = isZeroSandbox
     ? staffActiveTenants.length
     : (staffActiveTenants.length || (scopedRooms.some((r) => r.status === 'OCCUPIED') ? occupiedCount : 0));
 
-  const staffChartRevenueData = (revenueReport?.monthlyData || []).map(m => ({ month: m.monthLabel || `T${m.month}`, revenue: Number(m.revenue), target: 0 }));
+  const staffChartRevenueData = useMemo(() => {
+    const months = Array.from({ length: 12 }, (_, idx) => ({ month: `T${idx + 1}`, revenue: 0, target: 0 }));
+    if (staffHouseCodes.length === 0) return months;
+    const targetYear = String(billingMonth || '').slice(0, 4) || String(new Date().getFullYear());
+    for (const inv of allInvoices || []) {
+      if (inv.status !== 'PAID') continue;
+      if (!String(inv.monthKey || '').startsWith(targetYear)) continue;
+      if (!invoiceBelongsToStaff(inv)) continue;
+      const mIdx = Number(String(inv.monthKey).split('-')[1]) - 1;
+      if (mIdx >= 0 && mIdx < 12) {
+        months[mIdx].revenue += Number(inv.total || 0);
+      }
+    }
+    return months;
+  }, [allInvoices, billingMonth, rooms, staffHouseCodes]);
 
   const staffCheckoutRequests = useMemo(() => {
+    if (staffHouseCodes.length === 0) return [];
     return (roomRequests || []).filter((r) => {
       if (r.type !== 'CHECKOUT' && r.type !== 'RETURN') return false;
-      const rHouse = r.houseCode || (rooms || []).find((rm) => rm.number === (r.targetRoom || r.currentRoom))?.houseCode || 'CS-01';
-      return staffHouseCodes.length === 0 || staffHouseCodes.includes(rHouse);
+      const targetId = r.targetRoomId ?? r.currentRoomId;
+      const rHouse = r.houseCode || (targetId != null ? (rooms || []).find((rm) => String(rm.id) === String(targetId))?.houseCode : null);
+      return rHouse && staffHouseCodes.includes(rHouse);
     });
   }, [roomRequests, rooms, staffHouseCodes]);
 
@@ -208,11 +197,9 @@ export default function StaffDashboard() {
     )
   );
 
-  const openTicketsCount = tickets.filter((t) => {
-    if (staffHouseCodes.length > 0) {
-      const ticketHouse = t.houseCode || (rooms || []).find((r) => r.number === t.room)?.houseCode || (t.room?.startsWith('P.') ? 'CS-01' : null);
-      if (!ticketHouse || !staffHouseCodes.includes(ticketHouse)) return false;
-    }
+  const openTicketsCount = staffHouseCodes.length === 0 ? 0 : tickets.filter((t) => {
+    const ticketHouse = t.houseCode || (t.roomId != null ? (rooms || []).find((r) => String(r.id) === String(t.roomId))?.houseCode : null);
+    if (!ticketHouse || !staffHouseCodes.includes(ticketHouse)) return false;
     return t.status !== 'RESOLVED' && t.status !== 'CLOSED';
   }).length;
 
@@ -260,6 +247,24 @@ export default function StaffDashboard() {
           </Link>
         </div>
       </div>
+
+      {/* THÔNG BÁO KHI CHỦ TRỌ MỚI CHƯA CÓ CƠ SỞ */}
+      {staffManageableHouses.length === 0 && (
+        <div className="p-5 bg-indigo-50/70 border border-indigo-200 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h4 className="font-extrabold text-sm text-indigo-950">Bạn chưa có cơ sở nhà trọ nào</h4>
+            <p className="text-xs text-indigo-700 mt-0.5">
+              Hãy tạo cơ sở nhà trọ đầu tiên để bắt đầu quản lý phòng, chỉ số điện nước và khách thuê.
+            </p>
+          </div>
+          <Link
+            to="/houses"
+            className="btn-press px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-xs shadow-sm transition-all shrink-0 text-center"
+          >
+            + Tạo Cơ Sở Đầu Tiên
+          </Link>
+        </div>
+      )}
 
       {/* CẢNH BÁO ĐƠN TRẢ PHÒNG CHỜ NGHIỆM THU */}
       {readyCheckoutRequests.length > 0 && (

@@ -13,6 +13,8 @@ import java.math.BigDecimal;
 @AllArgsConstructor
 public class RoomDto {
     private Long id;
+    private Long boardingHouseOwnerId;
+    private String boardingHouseName;
     private String roomNumber;
     private BigDecimal basePrice;
     private Double area;

@@ -32,4 +32,18 @@ public class RegisterRequest {
     private String phone;
 
     private String role;
+
+    private String identityCard;
+
+    private String hometown;
+
+    private String permanentAddress;
+
+    private String cccdFrontUrl;
+
+    private String cccdBackUrl;
+
+    private String taxCode;
+
+    private String packageCode;
 }

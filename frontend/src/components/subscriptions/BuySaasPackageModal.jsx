@@ -80,38 +80,59 @@ export default function BuySaasPackageModal({
   onClose,
   currentLandlord,
   onConfirmPurchase,
-  initialPackageCode
+  initialPackageCode,
+  existingUnpaidInvoice = null,
+  onPayExistingInvoice,
+  onCancelUnpaidInvoice
 }) {
-  const [selectedCode, setSelectedCode] = useState(
-    initialPackageCode || (currentLandlord?.packageCode === 'ENTERPRISE' ? 'ENTERPRISE' : 'PRO')
-  );
-  const [selectedMonths, setSelectedMonths] = useState(12);
+  const currentPkgCode = (currentLandlord?.packageCode || currentLandlord?.subscriptionPackage || 'TRIAL').toUpperCase();
+  const isPaidActivePkg = ['BASIC', 'PRO', 'ENTERPRISE'].includes(currentPkgCode);
+  const pickDefaultPackage = () => {
+    if (initialPackageCode && initialPackageCode !== currentPkgCode) return initialPackageCode;
+    if (!isPaidActivePkg) return initialPackageCode || 'PRO';
+    if (currentPkgCode === 'BASIC') return 'PRO';
+    if (currentPkgCode === 'PRO') return 'ENTERPRISE';
+    return 'ENTERPRISE';
+  };
 
+  const [selectedCode, setSelectedCode] = useState(pickDefaultPackage);
+  const [selectedMonths, setSelectedMonths] = useState(12);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const wasOpenRef = React.useRef(false);
   React.useEffect(() => {
-    if (initialPackageCode) {
-      setSelectedCode(initialPackageCode);
-    } else if (currentLandlord?.packageCode === 'ENTERPRISE') {
-      setSelectedCode('ENTERPRISE');
+    if (isOpen && !wasOpenRef.current) {
+      setSelectedCode(pickDefaultPackage());
+      setIsSubmitting(false);
     }
-  }, [initialPackageCode, currentLandlord, isOpen]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen, initialPackageCode, currentPkgCode]);
 
   const selectedPkg = PACKAGES.find((p) => p.code === selectedCode) || PACKAGES[1];
   const selectedCycle = CYCLES.find((c) => c.months === selectedMonths) || CYCLES[2];
+  const isSameAsCurrentPackage = isPaidActivePkg && selectedPkg.code === currentPkgCode;
+  const hasPendingInvoice = Boolean(existingUnpaidInvoice);
 
   // Tính toán số tiền sau chiết khấu
   const rawTotal = selectedPkg.monthlyPrice * selectedMonths;
   const discountAmount = Math.round(rawTotal * selectedCycle.discount);
   const finalTotal = rawTotal - discountAmount;
 
-  const handleBuy = () => {
-    onConfirmPurchase({
-      packageCode: selectedPkg.code,
-      packageName: selectedPkg.name,
-      months: selectedMonths,
-      amount: finalTotal,
-      billingCycle: `${selectedMonths} Tháng (Giảm ${selectedCycle.discount * 100}%)`,
-      maxHouses: selectedPkg.maxHouses
-    });
+  const handleBuy = async () => {
+    if (isSubmitting || hasPendingInvoice || isSameAsCurrentPackage) return;
+    setIsSubmitting(true);
+    try {
+      await onConfirmPurchase({
+        packageCode: selectedPkg.code,
+        packageName: selectedPkg.name,
+        months: selectedMonths,
+        amount: finalTotal,
+        billingCycle: `${selectedMonths} Tháng (Giảm ${selectedCycle.discount * 100}%)`,
+        maxHouses: selectedPkg.maxHouses
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -139,6 +160,40 @@ export default function BuySaasPackageModal({
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Cảnh báo đang có hóa đơn chưa thanh toán */}
+        {hasPendingInvoice && (
+          <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="text-xs text-amber-900 space-y-0.5">
+              <div className="font-black text-amber-950">
+                Bạn đang có hóa đơn {existingUnpaidInvoice.code} chưa thanh toán ({existingUnpaidInvoice.packageName} • {Number(existingUnpaidInvoice.amount || 0).toLocaleString('vi-VN')} đ)
+              </div>
+              <p className="text-[11px] text-amber-800">
+                Vui lòng thanh toán hóa đơn này hoặc hủy trước khi chọn mua gói mới để tránh tạo trùng nhiều hóa đơn.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {onCancelUnpaidInvoice && (
+                <button
+                  type="button"
+                  onClick={() => onCancelUnpaidInvoice(existingUnpaidInvoice.id)}
+                  className="px-3 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs rounded-xl transition cursor-pointer"
+                >
+                  Hủy Hóa Đơn Cũ
+                </button>
+              )}
+              {onPayExistingInvoice && (
+                <button
+                  type="button"
+                  onClick={() => onPayExistingInvoice(existingUnpaidInvoice)}
+                  className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs rounded-xl shadow-xs transition cursor-pointer"
+                >
+                  Thanh Toán Ngay Hóa Đơn Này
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Chu kỳ thanh toán */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-slate-50 p-3 rounded-2xl border border-slate-200/80">
@@ -173,15 +228,18 @@ export default function BuySaasPackageModal({
         {/* 3 Bento Cards Gói Cước */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {PACKAGES.map((pkg) => {
-            const isSelected = selectedCode === pkg.code;
+            const isCurrentPkg = isPaidActivePkg && pkg.code === currentPkgCode;
+            const isSelected = !isCurrentPkg && selectedCode === pkg.code;
             return (
               <div
                 key={pkg.code}
-                onClick={() => setSelectedCode(pkg.code)}
-                className={`bento-card p-5 flex flex-col justify-between transition-all duration-300 cursor-pointer relative overflow-hidden ${
-                  isSelected
-                    ? 'ring-2 ring-purple-600 border-purple-500 bg-gradient-to-b from-purple-50/40 via-white to-white shadow-xl -translate-y-1'
-                    : 'hover:border-purple-300 hover:shadow-md'
+                onClick={() => { if (!isCurrentPkg) setSelectedCode(pkg.code); }}
+                className={`bento-card p-5 flex flex-col justify-between transition-all duration-300 relative overflow-hidden ${
+                  isCurrentPkg
+                    ? 'bg-emerald-50/50 border-emerald-300 opacity-90 cursor-default'
+                    : isSelected
+                      ? 'ring-2 ring-purple-600 border-purple-500 bg-gradient-to-b from-purple-50/40 via-white to-white shadow-xl -translate-y-1 cursor-pointer'
+                      : 'hover:border-purple-300 hover:shadow-md cursor-pointer'
                 }`}
               >
                 {pkg.popular && (
@@ -191,11 +249,15 @@ export default function BuySaasPackageModal({
                 )}
 
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${pkg.badgeClass}`}>
                       {pkg.badge}
                     </span>
-                    {isSelected && (
+                    {isCurrentPkg ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-black">
+                        ✓ Gói Hiện Tại
+                      </span>
+                    ) : isSelected && (
                       <div className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center">
                         <Check className="w-3 h-3 stroke-[3]" />
                       </div>
@@ -233,14 +295,21 @@ export default function BuySaasPackageModal({
                 <div className="pt-5 mt-4 border-t border-slate-100">
                   <button
                     type="button"
-                    className={`w-full py-2.5 rounded-xl font-bold text-xs transition cursor-pointer flex items-center justify-center gap-1.5 ${
-                      isSelected
-                        ? 'bg-purple-600 text-white shadow-md shadow-purple-600/25'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    disabled={isCurrentPkg}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!isCurrentPkg) setSelectedCode(pkg.code);
+                    }}
+                    className={`w-full py-2.5 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 ${
+                      isCurrentPkg
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-not-allowed'
+                        : isSelected
+                          ? 'bg-purple-600 text-white shadow-md shadow-purple-600/25 cursor-pointer'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer'
                     }`}
                   >
-                    <span>{isSelected ? 'Đã Chọn Gói Này' : 'Chọn Gói Này'}</span>
-                    {isSelected && <ArrowRight className="w-3.5 h-3.5" />}
+                    <span>{isCurrentPkg ? 'Đang Sử Dụng Gói Này' : isSelected ? 'Đã Chọn Gói Này' : 'Chọn Gói Này'}</span>
+                    {isSelected && !isCurrentPkg && <ArrowRight className="w-3.5 h-3.5" />}
                   </button>
                 </div>
               </div>
@@ -283,10 +352,19 @@ export default function BuySaasPackageModal({
             <button
               type="button"
               onClick={handleBuy}
-              className="btn-press btn-shimmer flex-1 sm:flex-initial px-6 py-3 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-amber-500/25 transition cursor-pointer flex items-center justify-center gap-2"
+              disabled={isSubmitting || hasPendingInvoice || isSameAsCurrentPackage}
+              className="btn-press btn-shimmer flex-1 sm:flex-initial px-6 py-3 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-amber-500/25 transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <CreditCard className="w-4 h-4 text-slate-950" />
-              <span>Nộp Tiền Qua VietQR / VNPay / MoMo</span>
+              <span>
+                {isSubmitting
+                  ? 'Đang mở cổng thanh toán...'
+                  : hasPendingInvoice
+                    ? 'Đang có hóa đơn chưa thanh toán'
+                    : isSameAsCurrentPackage
+                      ? 'Đang sử dụng gói này'
+                      : 'Nộp Tiền Qua VietQR / VNPay / MoMo'}
+              </span>
             </button>
           </div>
         </div>
