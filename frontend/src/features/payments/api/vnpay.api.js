@@ -1,5 +1,5 @@
 import api from "../../../shared/api/client";
-export const VNPAY_DEVREG_URL = 'https://sandbox.vnpayment.vn/devreg/';
+export const VNPAY_DEVREG_URL = 'https://sandbox.vnpaytest.vn/devreg/';
 export const VNPAY_TEST_CARD = {
   bank: 'NCB (Ngân hàng Quốc Dân - Test VNPay)',
   cardNumber: '9704198526191432198',

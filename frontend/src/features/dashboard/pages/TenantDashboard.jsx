@@ -1,5 +1,5 @@
 import HoldDepositDetails from '../../../components/rooms/HoldDepositDetails.jsx';
-import { tenantRoomRequests, isRentalRequest } from '../../rooms/room.rules.js';
+import { tenantRoomRequests, isRentalRequest, depositProgress } from '../../rooms/room.rules.js';
 import { useTenantResidency } from '../../tenants/useTenantResidency';
 import { useReservationRefresh } from '../../rooms/useReservationRefresh.js';
 import LeaveRoomModal from '../../../components/dashboard/LeaveRoomModal.jsx';
@@ -46,7 +46,8 @@ export default function UserDashboard() {
     submitCheckoutRequest,
     voteRoommateRequest,
     updateTenantRoomRequest,
-    deleteTenantRoomRequest
+    deleteTenantRoomRequest,
+    refreshData
   } = useData();
 
   // Modals state for Tenant
@@ -106,6 +107,33 @@ export default function UserDashboard() {
   // Đơn đăng ký thuê phòng đang chờ Quản lý duyệt hồ sơ
   const myPendingRentalRequest = tenantRoomRequests(roomRequests, myTenant?.id).find(request => isRentalRequest(request) && ['HOLDING', 'PENDING'].includes(request.status));
   useReservationRefresh(myPendingRentalRequest?.status === 'HOLDING');
+  const [payingDeposit, setPayingDeposit] = useState(null);
+  const openDepositPayment = useCallback((hold) => {
+    if (!hold) return;
+    const roomObj = rooms.find(r => String(r.id) === String(hold.targetRoomId));
+    const roomLabel = hold.roomNumber || roomObj?.number || hold.targetRoom || hold.targetRoomId;
+    const { remaining } = depositProgress(hold);
+    if (remaining <= 0) return;
+    setPayingDeposit({
+      id: hold.id,
+      isDeposit: true,
+      type: 'DEPOSIT',
+      code: `DATCOC${hold.id}`,
+      room: `Phòng ${roomLabel}`,
+      tenant: myTenant?.fullName || user?.fullName || 'Khách thuê',
+      total: remaining,
+    });
+  }, [rooms, myTenant, user]);
+  const autoOpenedHoldIdRef = useRef(null);
+  const prevHoldApprovedRef = useRef(null);
+  useEffect(() => {
+    const approved = Boolean(myPendingRentalRequest?.status === 'HOLDING' && myPendingRentalRequest?.depositApproved && depositProgress(myPendingRentalRequest).remaining > 0);
+    if (prevHoldApprovedRef.current === false && approved && autoOpenedHoldIdRef.current !== myPendingRentalRequest.id) {
+      autoOpenedHoldIdRef.current = myPendingRentalRequest.id;
+      openDepositPayment(myPendingRentalRequest);
+    }
+    prevHoldApprovedRef.current = approved;
+  }, [myPendingRentalRequest, openDepositPayment]);
 
   const myRentalContract = activeContracts[0];
 
@@ -199,17 +227,36 @@ export default function UserDashboard() {
   ), [roomMembers, myRentalContract, myTenant]);
 
   const pendingRoommateRequests = useMemo(() => {
-    if (!myRoomNumber) return [];
+    if (!myRoomNumber || !myRentalContract?.roomId) return [];
+    const uid = user?.id;
     const uName = (user?.fullName || '').toLowerCase().trim();
     return (roomRequests || []).filter((req) => {
-      const isTarget = req.targetRoom === myRoomNumber;
+      const sameRoom = String(req.targetRoomId) === String(myRentalContract.roomId) || req.targetRoom === myRoomNumber;
       const isWaiting = req.status === 'WAITING_ROOMMATES';
-      const hasNotVoted = !(req.roommateVotes || []).some(
-        (v) => (v.voter || '').toLowerCase().trim() === uName
+      const hasNotVoted = !(req.roommateVotes || []).some((v) =>
+        (uid != null && v.userId != null && String(v.userId) === String(uid))
+        || (v.voter && (v.voter || '').toLowerCase().trim() === uName)
       );
-      return isTarget && isWaiting && hasNotVoted;
+      return sameRoom && isWaiting && hasNotVoted;
     });
-  }, [myRoomNumber, roomRequests, user]);
+  }, [myRoomNumber, myRentalContract?.roomId, roomRequests, user]);
+
+  const alreadyVotedRoommateRequests = useMemo(() => {
+    if (!myRoomNumber || !myRentalContract?.roomId) return [];
+    const uid = user?.id;
+    const uName = (user?.fullName || '').toLowerCase().trim();
+    return (roomRequests || []).filter((req) => {
+      if (req.type !== 'ROOMMATE' || req.status !== 'WAITING_ROOMMATES') return false;
+      const sameRoom = String(req.targetRoomId) === String(myRentalContract.roomId) || req.targetRoom === myRoomNumber;
+      const votedYes = (req.roommateVotes || []).some((v) =>
+        Boolean(v.approved) && (
+          (uid != null && v.userId != null && String(v.userId) === String(uid))
+          || (v.voter && (v.voter || '').toLowerCase().trim() === uName)
+        )
+      );
+      return sameRoom && votedYes;
+    });
+  }, [myRoomNumber, myRentalContract?.roomId, roomRequests, user]);
 
   const handleSendLeave = async (e) => {
     e.preventDefault();
@@ -335,42 +382,45 @@ export default function UserDashboard() {
     );
   }, [rooms, myRoomNumber, myContract, currentTenant, user, roomMembers, myRentalContract]);
 
+  const representativeTenant = useMemo(() => {
+    if (!myRentalContract) return currentTenant;
+    return tenants.find((t) => String(t.id) === String(myRentalContract.tenantId)) || currentTenant;
+  }, [myRentalContract, tenants, currentTenant]);
+
   const roommates = useMemo(() => {
-    const myNameNorm = (currentTenant?.fullName || user?.fullName || '').toLowerCase().trim();
+    if (!myRoomNumber) return [];
     const maxCapacity = currentRoomObj?.maxOccupants || 2;
     const maxAllowedRoommates = Math.max(0, maxCapacity - 1);
-
-    const otherRoomTenants = new Set(
-      tenants
-        .filter((t) => {
-          const r = t.rooms && t.rooms.length > 0 ? t.rooms[0] : t.room;
-          return r && r !== myRoomNumber;
-        })
-        .map((t) => (t.fullName || '').toLowerCase().trim())
-    );
+    const repId = myRentalContract?.tenantId ?? currentTenant?.id;
 
     const fromMembers = roomMembers.filter((m) => {
-      if (m.roomNumber !== myRoomNumber) return false;
       if (m.status === 'MOVED_OUT') return false;
-      const mNameNorm = (m.fullName || '').toLowerCase().trim();
-
-      if (mNameNorm === myNameNorm || mNameNorm.includes(myNameNorm) || myNameNorm.includes(mNameNorm)) {
-        return false;
-      }
-
-      if (m.roleInRoom !== 'MEMBER') {
-        return false;
-      }
-
-      if (otherRoomTenants.has(mNameNorm)) {
-        return false;
-      }
-
-      return true;
+      const matchContract = myRentalContract?.id != null && m.contractId != null
+        ? String(m.contractId) === String(myRentalContract.id)
+        : m.roomNumber === myRoomNumber;
+      const matchRoom = currentRoomObj?.id != null && m.roomId != null
+        ? String(m.roomId) === String(currentRoomObj.id)
+        : m.roomNumber === myRoomNumber;
+      if (!matchContract || !matchRoom) return false;
+      if (repId != null && String(m.tenantId) === String(repId)) return false;
+      return m.roleInRoom === 'MEMBER';
     });
 
-    return fromMembers.slice(0, maxAllowedRoommates);
-  }, [roomMembers, myRoomNumber, currentTenant, currentRoomObj, tenants]);
+    const uniqueByTenant = new Map();
+    for (const m of fromMembers) {
+      const k = m.tenantId != null ? String(m.tenantId) : `${m.id}`;
+      if (!uniqueByTenant.has(k)) {
+        const linkedT = tenants.find(t => String(t.id) === k);
+        uniqueByTenant.set(k, {
+          ...m,
+          fullName: m.fullName || linkedT?.fullName || 'Thành viên',
+          cccd: m.cccd || linkedT?.cccd || linkedT?.identityCard || '',
+          phone: m.phone || linkedT?.phone || '',
+        });
+      }
+    }
+    return [...uniqueByTenant.values()].slice(0, maxAllowedRoommates);
+  }, [roomMembers, myRoomNumber, myRentalContract, currentTenant, currentRoomObj, tenants]);
 
   const maxOccupants = currentRoomObj?.maxOccupants || 2;
   const totalOccupants = Math.min(maxOccupants, 1 + roommates.length);
@@ -414,13 +464,25 @@ export default function UserDashboard() {
     return <section className="bento-card p-6 space-y-3">
       <h1 className="text-xl font-bold">Hợp đồng đang chờ xác nhận tiền cọc</h1>
       <p className="text-sm text-slate-600">Vui lòng liên hệ quản lý cơ sở để xác nhận tiền thực nhận. Hợp đồng và quyền cư trú chỉ được kích hoạt sau khi máy chủ xác nhận đủ tiền cọc.</p>
-      {myPendingRentalRequest && <HoldDepositDetails request={myPendingRentalRequest} />}
+      {myPendingRentalRequest && <HoldDepositDetails request={myPendingRentalRequest} isOwnerTenant={true} onPayDeposit={openDepositPayment} />}
       <Link to="/rooms" className="text-purple-700 font-bold text-sm">Xem đơn của tôi</Link>
+      <PaymentModal
+        isOpen={!!payingDeposit}
+        onClose={() => setPayingDeposit(null)}
+        onSuccess={async () => {
+          await refreshData();
+          setPayingDeposit(null);
+        }}
+        invoice={payingDeposit || undefined}
+      />
     </section>;
   }
 
   if (!myRoomNumber) {
     const myRequestHistory = tenantRoomRequests(roomRequests, myTenant?.id);
+    const myPendingJoinRoommate = myRequestHistory.find(
+      req => req.type === 'ROOMMATE' && ['WAITING_ROOMMATES', 'ROOMMATES_APPROVED', 'PENDING'].includes(req.status)
+    );
     return (
       <div className="space-y-6 page-enter">
         {leaveSuccess && leaveDialog}
@@ -448,21 +510,37 @@ export default function UserDashboard() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/60">
               <div className="text-slate-400 text-[11px] font-medium">Họ và tên</div>
-              <div className="font-bold text-slate-900 mt-1">{user?.fullName || 'Hoàng Văn Nam'}</div>
+              <div className="font-bold text-slate-900 mt-1">{myTenant?.fullName || user?.fullName || 'Chưa cập nhật'}</div>
             </div>
             <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/60">
               <div className="text-slate-400 text-[11px] font-medium">Số điện thoại</div>
-              <div className="font-bold text-slate-900 mt-1">{user?.phone || '0966.123.456'}</div>
+              <div className="font-bold text-slate-900 mt-1">{myTenant?.phone || user?.phone || 'Chưa cập nhật'}</div>
             </div>
             <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/60">
               <div className="text-slate-400 text-[11px] font-medium">Số định danh CCCD</div>
-              <div className="font-bold font-mono text-slate-900 mt-1">{user?.cccd || '001201019999'}</div>
+              <div className="font-bold font-mono text-slate-900 mt-1">{myTenant?.identityCard || myTenant?.cccd || user?.cccd || 'Chưa cập nhật'}</div>
             </div>
             <div className="bg-slate-50/80 p-3.5 rounded-2xl border border-slate-200/60">
               <div className="text-slate-400 text-[11px] font-medium">Quê quán</div>
-              <div className="font-bold text-slate-900 mt-1">{user?.hometown || 'Hà Nội'}</div>
+              <div className="font-bold text-slate-900 mt-1">{myTenant?.hometown || myTenant?.address || user?.hometown || 'Chưa cập nhật'}</div>
             </div>
           </div>
+
+          {Array.isArray(myTenant?.documents) && myTenant.documents.length > 0 && (
+            <div className="pt-2 border-t border-slate-100">
+              <div className="text-[11px] font-bold text-slate-500 mb-2">Ảnh CCCD đã nộp khi đăng ký:</div>
+              <div className="flex flex-wrap gap-3">
+                {myTenant.documents.map((doc) => (
+                  <div key={doc.id || doc.docType} className="w-36 rounded-xl border border-slate-200 bg-slate-50 overflow-hidden">
+                    <img src={doc.fileUrl} alt={doc.docType} className="w-full h-20 object-cover" />
+                    <div className="px-2 py-1 text-[10px] font-bold text-slate-600 text-center">
+                      {doc.docType === 'CCCD_FRONT' ? 'Mặt trước CCCD' : doc.docType === 'CCCD_BACK' ? 'Mặt sau CCCD' : doc.docType}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {myPendingRentalRequest && (
@@ -470,7 +548,7 @@ export default function UserDashboard() {
             <h2 className="font-bold text-slate-900">
               {myPendingRentalRequest.status === 'HOLDING' ? 'Phòng đang đặt cọc' : 'Yêu cầu thuê phòng đang chờ duyệt'}
             </h2>
-            <HoldDepositDetails request={myPendingRentalRequest} />
+            <HoldDepositDetails request={myPendingRentalRequest} isOwnerTenant={true} onPayDeposit={openDepositPayment} />
             <p className="text-xs text-slate-600">Liên hệ quản lý cơ sở nếu cần hủy đặt cọc hoặc đối soát khoản đã nộp.</p>
             <button
               type="button"
@@ -482,6 +560,30 @@ export default function UserDashboard() {
           </section>
         )}
 
+        {myPendingJoinRoommate && (
+          <section className="bento-card p-5 border border-indigo-200 bg-indigo-50/40 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-bold text-slate-900 text-sm">
+                Yêu cầu xin vào ở ghép Phòng {rooms.find(r => String(r.id) === String(myPendingJoinRoommate.targetRoomId))?.number || myPendingJoinRoommate.targetRoom || myPendingJoinRoommate.targetRoomId}
+              </h2>
+              <span className={`px-2.5 py-1 rounded-lg font-bold border ${
+                myPendingJoinRoommate.status === 'ROOMMATES_APPROVED'
+                  ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-100 text-amber-800 border-amber-200'
+              }`}>
+                {myPendingJoinRoommate.status === 'ROOMMATES_APPROVED'
+                  ? 'Phòng đã tán thành • Chờ chủ trọ duyệt'
+                  : `Chờ phòng biểu quyết${myPendingJoinRoommate.requiredVotes ? ` (${myPendingJoinRoommate.approvedVotes ?? 0}/${myPendingJoinRoommate.requiredVotes})` : ''}`}
+              </span>
+            </div>
+            <p className="text-slate-600">
+              {myPendingJoinRoommate.status === 'ROOMMATES_APPROVED'
+                ? 'Tất cả thành viên trong phòng đã tán thành! Sau khi chủ trọ phê duyệt, bạn sẽ tự động thấy giao diện Phòng của bạn tại đây.'
+                : 'Đơn của bạn đang chờ toàn bộ thành viên trong phòng bấm Đồng ý, sau đó mới chuyển lên chủ trọ phê duyệt.'}
+            </p>
+          </section>
+        )}
+
         <TenantRequestHistoryModal
           isOpen={showRequestHistoryModal}
           onClose={() => setShowRequestHistoryModal(false)}
@@ -489,6 +591,16 @@ export default function UserDashboard() {
           tenantId={myTenant?.id}
           onUpdateRequest={updateTenantRoomRequest}
           onDeleteRequest={deleteTenantRoomRequest}
+        />
+
+        <PaymentModal
+          isOpen={!!payingDeposit}
+          onClose={() => setPayingDeposit(null)}
+          onSuccess={async () => {
+            await refreshData();
+            setPayingDeposit(null);
+          }}
+          invoice={payingDeposit || undefined}
         />
       </div>
     );
@@ -568,6 +680,18 @@ export default function UserDashboard() {
                   <span>✅ Đồng Ý</span>
                 </button>
               </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {alreadyVotedRoommateRequests.length > 0 && (
+        <div className="space-y-2">
+          {alreadyVotedRoommateRequests.map((req) => (
+            <div key={`voted-${req.id}`} className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-2xl text-xs text-indigo-900 flex items-center justify-between gap-3">
+              <span>
+                ✅ Bạn đã biểu quyết <strong>Đồng ý</strong> cho <strong>{req.tenant || req.tenantName}</strong> vào ở ghép — Đang chờ các thành viên còn lại trong phòng biểu quyết{req.requiredVotes ? ` (${req.approvedVotes ?? 1}/${req.requiredVotes} phiếu)` : ''}.
+              </span>
             </div>
           ))}
         </div>
@@ -862,16 +986,16 @@ export default function UserDashboard() {
           </div>
 
           <div className="space-y-3">
-            {/* Chủ Hợp Đồng (Chính bạn) */}
+            {/* Chủ Hợp Đồng */}
             <div className="p-4 bg-gradient-to-br from-indigo-50/50 via-white to-purple-50/30 border border-indigo-200/80 rounded-2xl shadow-xs space-y-2.5">
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-slate-900 text-sm">
-                      {currentTenant?.fullName || user?.fullName}
+                      {representativeTenant?.fullName || currentTenant?.fullName || user?.fullName}
                     </span>
                     <span className="status-pill status-pill-indigo">
-                      🔑 Đại Diện Ký Hợp Đồng
+                      🔑 Đại Diện Ký Hợp Đồng{isRepresentative ? ' (Bạn)' : ''}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500">
@@ -887,19 +1011,19 @@ export default function UserDashboard() {
                 <div className="bg-white/90 p-2 rounded-xl border border-slate-200/60">
                   <div className="text-slate-400 text-[10px] font-medium">Số CCCD 12 số</div>
                   <div className="font-mono font-bold text-slate-800 mt-0.5">
-                    {currentTenant?.cccd ? currentTenant.cccd.slice(0, 8) + '****' : '00120101****'}
+                    {representativeTenant?.cccd ? representativeTenant.cccd.slice(0, 8) + '****' : 'Chưa cập nhật'}
                   </div>
                 </div>
                 <div className="bg-white/90 p-2 rounded-xl border border-slate-200/60">
                   <div className="text-slate-400 text-[10px] font-medium">Số điện thoại</div>
                   <div className="font-bold text-slate-800 mt-0.5">
-                    {currentTenant?.phone || user?.phone || '0987.654.321'}
+                    {representativeTenant?.phone || 'Chưa cập nhật'}
                   </div>
                 </div>
                 <div className="bg-white/90 p-2 rounded-xl border border-slate-200/60">
                   <div className="text-slate-400 text-[10px] font-medium">Quê quán</div>
                   <div className="font-bold text-slate-800 mt-0.5 truncate">
-                    {currentTenant?.hometown || user?.hometown || 'Nam Định'}
+                    {representativeTenant?.hometown || 'Chưa cập nhật'}
                   </div>
                 </div>
               </div>
@@ -918,7 +1042,7 @@ export default function UserDashboard() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-bold text-slate-900 text-sm">{m.fullName}</span>
                         <span className="status-pill status-pill-indigo">
-                          👤 Thành Viên Ở Ghép
+                          👤 Thành Viên Ở Ghép{myTenant?.id != null && String(m.tenantId) === String(myTenant.id) ? ' (Bạn)' : ''}
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500">

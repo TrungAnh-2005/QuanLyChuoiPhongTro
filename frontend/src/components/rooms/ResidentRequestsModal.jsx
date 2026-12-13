@@ -17,6 +17,7 @@ export default function ResidentRequestsModal({
   setShowRequestsManager,
   showRequestsManager,
   confirmRoomRequestDeposit,
+  approveRoomRequestDeposit,
   cancelRentalRequest,
   approveRoomRequest,
   moveOutSettlements = [],
@@ -47,6 +48,21 @@ export default function ResidentRequestsModal({
   );
   const pendingSettlements = moveOutSettlements.filter((item) => item.refundStatus !== 'COMPLETED' && item.status !== 'COMPLETED');
   const pendingRoommates = (roommateRequests ?? roommateRequestsV2).filter((row) => row.status === 'PENDING');
+
+  const approveDeposit = async req => {
+    if (inFlight.current || !approveRoomRequestDeposit) return;
+    inFlight.current = true; setBusy(`approve-dep-${req.id}`); setError('');
+    try {
+      await approveRoomRequestDeposit(req.id);
+      if (onSuccessToast) {
+        onSuccessToast('Đã xác nhận cho khách đặt cọc! Thông báo đã được gửi đến khách để tiến hành thanh toán.');
+      }
+    } catch (failure) {
+      setError(failure.message || 'Không thể xác nhận cho đặt cọc.');
+    } finally {
+      inFlight.current = false; setBusy(null);
+    }
+  };
 
   const confirmReceipt = async req => {
     if (inFlight.current) return;
@@ -182,25 +198,59 @@ export default function ResidentRequestsModal({
                       {!rental && <span>{requestStatusLabel(req.status)}</span>}
                     </div>
                     <div className="text-slate-600">Khách: <strong>{req.tenantName || req.sender}</strong> ({req.phone || 'Chưa có SĐT'}) · Cơ sở: {req.houseCode}</div>
-                    {rental ? <HoldDepositDetails request={req} /> : <div>Phòng: <strong>{req.roomNumber || req.targetRoom}</strong></div>}
-                    {req.note && <p className="text-slate-500">{req.note}</p>}
-                    {rental && req.status === 'HOLDING' && (
-                      <div className="space-y-3 pt-3 border-t border-slate-200">
-                        <form onSubmit={event => { event.preventDefault(); confirmReceipt(req); }} className="space-y-2">
-                          <label className="block font-bold" htmlFor={`receipt-${req.id}`}>Số tiền cọc thực tế đã nhận (VNĐ)</label>
-                          <input id={`receipt-${req.id}`} type="number" min="1" max={saved ? undefined : depositProgress(req).remaining} step="1" required disabled={disabled || !!saved} value={saved?.amount ?? amounts[req.id] ?? ''} onChange={event => setAmounts(previous => ({ ...previous, [req.id]: event.target.value }))} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl disabled:opacity-60" placeholder="Ví dụ: 1000000" />
-                          <p className="text-slate-500">Chỉ xác nhận khoản đã nhận thực tế. Đủ tổng cọc mới kích hoạt hợp đồng và chuyển phòng sang đang thuê.</p>
-                          <button type="submit" disabled={disabled} className="px-3 py-2 bg-emerald-600 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50">{busy === req.id ? 'Đang xử lý…' : saved ? 'Thử lại biên nhận đã gửi' : 'Xác nhận đã nhận tiền'}</button>
-                        </form>
-                        <form onSubmit={event => { event.preventDefault(); cancelHold(req); }} className="space-y-2">
-                          <label htmlFor={`cancel-${req.id}`} className="block font-bold">Lý do hủy đặt cọc</label>
-                          <input id={`cancel-${req.id}`} required value={reasons[req.id] || ''} onChange={event => setReasons(previous => ({ ...previous, [req.id]: event.target.value }))} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
-                          <p className="text-slate-500">Khoản đã nhận được giữ lại để quản lý đối soát hoàn tiền thủ công.</p>
-                          <button type="submit" disabled={disabled} className="px-3 py-2 bg-rose-500/10 text-rose-700 font-bold rounded-xl cursor-pointer disabled:opacity-50">Hủy đặt cọc</button>
-                        </form>
+                    {rental ? <HoldDepositDetails request={req} isOwnerTenant={false} /> : <div>Phòng: <strong>{req.roomNumber || req.targetRoom}</strong></div>}
+                    {req.type === 'ROOMMATE' && req.status === 'ROOMMATES_APPROVED' && (
+                      <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-bold">
+                        ✓ Tất cả thành viên trong phòng đã tán thành{req.requiredVotes ? ` (${req.approvedVotes ?? req.requiredVotes}/${req.requiredVotes} phiếu đồng ý)` : ''}. Sẵn sàng để chủ trọ phê duyệt!
                       </div>
                     )}
-                    {req.status === 'PENDING' && (
+                    {req.note && <p className="text-slate-500">{req.note}</p>}
+                    {rental && req.status === 'HOLDING' && (() => {
+                      const isDepositApproved = Boolean(req.depositApproved) || Number(req.paidDepositAmount || 0) > 0;
+                      return (
+                        <div className="space-y-3 pt-3 border-t border-slate-200">
+                          {!isDepositApproved ? (
+                            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
+                              <p className="text-amber-900 font-semibold">
+                                Khách đang chờ bạn xác nhận cho phép đặt cọc để chuyển sang thanh toán 1 tháng tiền phòng (VNPay, MoMo, SePay).
+                              </p>
+                              <button
+                                type="button"
+                                disabled={disabled}
+                                onClick={() => approveDeposit(req)}
+                                className="w-full py-2.5 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-xl shadow-xs cursor-pointer disabled:opacity-50"
+                              >
+                                {busy === `approve-dep-${req.id}` ? 'Đang xác nhận…' : '✓ Xác nhận cho đặt cọc'}
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold">
+                              ✓ Đã xác nhận cho khách đặt cọc — Đang chờ khách thanh toán trực tuyến (VNPay / MoMo / SePay).
+                            </div>
+                          )}
+
+                          <details className="bg-white border border-slate-200 rounded-xl p-2.5">
+                            <summary className="font-bold text-slate-700 cursor-pointer">
+                              Xác nhận thu tiền mặt / chuyển khoản thủ công
+                            </summary>
+                            <form onSubmit={event => { event.preventDefault(); confirmReceipt(req); }} className="space-y-2 mt-2.5 pt-2.5 border-t border-slate-100">
+                              <label className="block font-bold" htmlFor={`receipt-${req.id}`}>Số tiền cọc thực tế đã nhận (VNĐ)</label>
+                              <input id={`receipt-${req.id}`} type="number" min="1" max={saved ? undefined : depositProgress(req).remaining} step="1" required disabled={disabled || !!saved} value={saved?.amount ?? amounts[req.id] ?? ''} onChange={event => setAmounts(previous => ({ ...previous, [req.id]: event.target.value }))} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl disabled:opacity-60" placeholder="Ví dụ: 3500000" />
+                              <p className="text-slate-500">Chỉ xác nhận khoản đã nhận thực tế nếu khách đóng trực tiếp cho quản lý.</p>
+                              <button type="submit" disabled={disabled} className="px-3 py-2 bg-emerald-600 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50">{busy === req.id ? 'Đang xử lý…' : saved ? 'Thử lại biên nhận đã gửi' : 'Xác nhận đã nhận tiền'}</button>
+                            </form>
+                          </details>
+
+                          <form onSubmit={event => { event.preventDefault(); cancelHold(req); }} className="space-y-2">
+                            <label htmlFor={`cancel-${req.id}`} className="block font-bold">Lý do hủy đặt cọc</label>
+                            <input id={`cancel-${req.id}`} required value={reasons[req.id] || ''} onChange={event => setReasons(previous => ({ ...previous, [req.id]: event.target.value }))} className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl" />
+                            <p className="text-slate-500">Khoản đã nhận (nếu có) được giữ lại để quản lý đối soát hoàn tiền thủ công.</p>
+                            <button type="submit" disabled={disabled} className="px-3 py-2 bg-rose-500/10 text-rose-700 font-bold rounded-xl cursor-pointer disabled:opacity-50">Hủy đặt cọc</button>
+                          </form>
+                        </div>
+                      );
+                    })()}
+                    {(req.status === 'PENDING' || req.status === 'ROOMMATES_APPROVED') && (
                       <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                         <button type="button" disabled={disabled} onClick={() => reviewResidentRequest(req, false)} className="px-3 py-2 bg-slate-200 text-slate-700 font-bold rounded-lg cursor-pointer disabled:opacity-50">Từ chối</button>
                         <button type="button" disabled={disabled} onClick={() => reviewResidentRequest(req, true)} className="px-3 py-2 bg-emerald-600 text-white font-bold rounded-lg cursor-pointer disabled:opacity-50">{rental ? 'Duyệt giữ phòng' : 'Phê duyệt'}</button>

@@ -33,4 +33,6 @@ public class CreatePaymentRequest {
     private String note;
 
     private String transactionCode;
+
+    private String invoiceType;
 }

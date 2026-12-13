@@ -42,10 +42,10 @@ public class LandlordProfile {
     @Column(length = 255)
     private String permanentAddress;
 
-    @Column(length = 500)
+    @Column(columnDefinition = "MEDIUMTEXT")
     private String cccdFrontUrl;
 
-    @Column(length = 500)
+    @Column(columnDefinition = "MEDIUMTEXT")
     private String cccdBackUrl;
 
     @Column(length = 50)

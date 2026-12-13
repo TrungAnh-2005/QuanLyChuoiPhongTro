@@ -73,10 +73,23 @@ public class RoomRequest {
     @Column(precision = 15, scale = 2)
     private BigDecimal rentalPriceSnapshot;
 
+    @Column(name = "deposit_approved", nullable = false, columnDefinition = "bit(1) default 0")
+    @Builder.Default
+    private Boolean depositApproved = false;
+
     private java.time.Instant holdExpiresAt;
 
     /** Nullable after completion; uniqueness serializes concurrent retry intents for a tenant/room. */
     @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(unique = true, length = 80)
     private String reservationKey;
+
+    @Transient
+    private java.util.List<java.util.Map<String, Object>> roommateVotes;
+
+    @Transient
+    private Integer requiredVotes;
+
+    @Transient
+    private Integer approvedVotes;
 }

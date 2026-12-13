@@ -17,6 +17,7 @@ public class MoMoController {
 
     private final MoMoService moMoService;
     private final com.rental.payment.service.VerifiedPaymentRecorder recorder;
+    private final com.rental.payment.service.DepositConfirmationService depositConfirmationService;
 
     @PostMapping("/create-url")
     public ResponseEntity<MoMoPaymentResponse> createPaymentUrl(@Valid @RequestBody MoMoPaymentRequest request) {
@@ -29,9 +30,25 @@ public class MoMoController {
         String resultCode = allParams.get("resultCode");
         boolean isSuccess = valid;
 
-        if (isSuccess) recorder.record(Long.valueOf(allParams.get("orderId").split("_")[1]),new java.math.BigDecimal(allParams.get("amount")),"MOMO-"+allParams.get("transId"),com.rental.payment.entity.PaymentMethod.MOMO);
+        String orderInfoUpper = allParams.getOrDefault("orderInfo", "").toUpperCase(java.util.Locale.ROOT);
+        String invoiceType = (orderInfoUpper.contains("DEPOSIT") || orderInfoUpper.contains("DATCOC"))
+                ? "DEPOSIT"
+                : (orderInfoUpper.contains("SAAS") || orderInfoUpper.contains("HD-SAAS"))
+                    ? "SAAS"
+                    : "ROOM";
+
+        if (isSuccess) {
+            Long refId = Long.valueOf(allParams.get("orderId").split("_")[1]);
+            java.math.BigDecimal amount = new java.math.BigDecimal(allParams.get("amount"));
+            String txCode = "MOMO-" + allParams.get("transId");
+            recorder.record(refId, amount, txCode, com.rental.payment.entity.PaymentMethod.MOMO, invoiceType);
+            if ("DEPOSIT".equals(invoiceType)) {
+                depositConfirmationService.confirmOnlineDeposit(refId, amount, txCode);
+            }
+        }
         return ResponseEntity.ok(Map.of(
                 "success", isSuccess,
+                "invoiceType", invoiceType,
                 "resultCode", resultCode != null ? resultCode : "99",
                 "message", isSuccess ? "Giao dịch MoMo thành công" : "Giao dịch MoMo thất bại"
         ));

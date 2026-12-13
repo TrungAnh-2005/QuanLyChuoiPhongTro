@@ -18,6 +18,7 @@ import java.util.List;
 public class RoomResponse {
     private Long id;
     private Long boardingHouseId;
+    private Long boardingHouseOwnerId;
     private Long floorId;
     private Integer floorNumber;
     private String buildingName;

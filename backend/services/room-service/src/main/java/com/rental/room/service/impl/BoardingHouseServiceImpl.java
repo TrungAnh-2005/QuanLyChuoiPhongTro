@@ -12,9 +12,15 @@ import com.rental.room.exception.AppException;
 import com.rental.room.repository.BoardingHouseRepository;
 import com.rental.room.service.BoardingHouseService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.text.Collator;
@@ -23,8 +29,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class BoardingHouseServiceImpl implements BoardingHouseService {
@@ -32,6 +40,13 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
     public static final String UNASSIGNED_DISTRICT = "Khu vực khác";
 
     private final BoardingHouseRepository boardingHouseRepository;
+    private final RestTemplate restTemplate = new RestTemplate();
+
+    @Value("${services.notification.url:http://127.0.0.1:8089}")
+    private String notificationServiceUrl = "http://127.0.0.1:8089";
+
+    @Value("${services.auth.url:http://127.0.0.1:8081}")
+    private String authServiceUrl = "http://127.0.0.1:8081";
 
     @Override
     @Transactional
@@ -72,6 +87,7 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
         boardingHouse.getBuildings().add(defaultBuilding);
 
         BoardingHouse saved = boardingHouseRepository.save(boardingHouse);
+        notifyAdminsHousePending(saved);
         return mapToResponse(saved);
     }
 
@@ -212,7 +228,16 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
             throw new AppException("Chỉ phê duyệt cơ sở đang chờ duyệt.", HttpStatus.CONFLICT, "HOUSE_NOT_PENDING");
         }
         house.setStatus("ACTIVE");
-        return mapToResponse(boardingHouseRepository.save(house));
+        BoardingHouse saved = boardingHouseRepository.save(house);
+        if (saved.getOwnerId() != null) {
+            sendNotification(
+                    saved.getOwnerId(),
+                    "Cơ sở nhà trọ đã được phê duyệt",
+                    "Cơ sở \"" + saved.getName() + "\" đã được Quản trị viên phê duyệt và chuyển sang trạng thái Đang hoạt động.",
+                    "HOUSE_APPROVED"
+            );
+        }
+        return mapToResponse(saved);
     }
 
     @Override
@@ -226,7 +251,12 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
                 .flatMap(floor -> floor.getRooms().stream()).anyMatch(room -> room.getStatus() == RoomStatus.MAINTENANCE)) {
             throw new AppException("Cơ sở còn phiếu bảo trì ngừng cho thuê. Vui lòng hoàn tất trước khi xóa.", HttpStatus.CONFLICT, "HOUSE_MAINTENANCE");
         }
+        String managerLabel = resolveManagerLabel(boardingHouse);
+        String houseName = boardingHouse.getName();
+        String houseCode = boardingHouse.getCode();
+        String houseAddress = boardingHouse.getAddress();
         boardingHouseRepository.delete(boardingHouse);
+        CompletableFuture.runAsync(() -> notifyAdminsHouseDeleted(managerLabel, houseName, houseCode, houseAddress));
     }
 
     private void requireVacantHouse(BoardingHouse house) {
@@ -270,6 +300,63 @@ public class BoardingHouseServiceImpl implements BoardingHouseService {
     private String resolveDistrict(BoardingHouse house) {
         String d = trimToNull(house.getDistrict());
         return d != null ? d : UNASSIGNED_DISTRICT;
+    }
+
+    private String resolveManagerLabel(BoardingHouse house) {
+        if (trimToNull(house.getManagerName()) != null) return house.getManagerName().trim();
+        if (trimToNull(house.getManagerUsername()) != null) return "@" + house.getManagerUsername().trim();
+        if (trimToNull(house.getCreatedBy()) != null) return "@" + house.getCreatedBy().trim();
+        return "Chủ trọ #" + house.getOwnerId();
+    }
+
+    private void notifyAdminsHousePending(BoardingHouse house) {
+        String managerLabel = resolveManagerLabel(house);
+        String title = "Đơn duyệt cơ sở trọ mới chờ phê duyệt";
+        String content = "Chủ trọ " + managerLabel + " vừa gửi đơn duyệt cơ sở \"" + house.getName()
+                + "\" (" + house.getAddress() + "). Vui lòng vào mục Quản Trị & Duyệt Cơ Sở để phê duyệt.";
+        for (Long adminId : resolveAdminIds()) {
+            sendNotification(adminId, title, content, "HOUSE_PENDING");
+        }
+    }
+
+    private void notifyAdminsHouseDeleted(String managerLabel, String houseName, String houseCode, String houseAddress) {
+        String title = "Chủ trọ đã xóa cơ sở nhà trọ";
+        String codePart = trimToNull(houseCode) != null ? " (" + houseCode.trim() + ")" : "";
+        String addressPart = trimToNull(houseAddress) != null ? " tại " + houseAddress.trim() : "";
+        String content = "Chủ trọ " + managerLabel + " vừa xóa cơ sở \"" + houseName + "\"" + codePart + addressPart + " khỏi hệ thống.";
+        for (Long adminId : resolveAdminIds()) {
+            sendNotification(adminId, title, content, "HOUSE_DELETED");
+        }
+    }
+
+    private List<Long> resolveAdminIds() {
+        if (authServiceUrl != null && !authServiceUrl.isBlank()) {
+            try {
+                Long[] ids = restTemplate.getForObject(authServiceUrl + "/internal/accounts/admins", Long[].class);
+                if (ids != null && ids.length > 0) {
+                    return List.of(ids);
+                }
+            } catch (Exception ex) {
+                log.warn("Failed to resolve admin IDs from auth-service: {}", ex.getMessage());
+            }
+        }
+        return List.of(1L);
+    }
+
+    private void sendNotification(Long userId, String title, String content, String type) {
+        if (userId == null || notificationServiceUrl == null || notificationServiceUrl.isBlank()) return;
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-User-Roles", "ROLE_ADMIN");
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(
+                    Map.of("userId", userId, "title", title, "content", content, "type", type),
+                    headers
+            );
+            restTemplate.postForObject(notificationServiceUrl + "/api/notifications", entity, Map.class);
+        } catch (Exception ex) {
+            log.warn("Failed to send notification to user {}: {}", userId, ex.getMessage());
+        }
     }
 
     private String trimToNull(String value) {

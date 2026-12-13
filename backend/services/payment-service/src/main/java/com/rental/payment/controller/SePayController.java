@@ -17,6 +17,7 @@ public class SePayController {
     @Value("${SEPAY_WALLET_BANK_ACCOUNT_ID:}") private String bankAccountId;
     private final EurekaClient discovery;
     private final VerifiedPaymentRecorder recorder;
+    private final com.rental.payment.service.DepositConfirmationService depositConfirmationService;
     private final RestClient http = RestClient.builder().baseUrl("https://userapi.sepay.vn").build();
 
     private String resolveToken() {
@@ -35,13 +36,29 @@ public class SePayController {
     }
 
     @GetMapping("/check") @SuppressWarnings("unchecked")
-    public Object check(@RequestParam Long invoiceId) {
+    public Object check(
+            @RequestParam Long invoiceId,
+            @RequestParam(required = false, defaultValue = "ROOM") String invoiceType) {
         String token = resolveToken();
-        String billing = discovery.getNextServerFromEureka("BILLING-SERVICE",false).getHomePageUrl();
-        Map<String,Object> response = RestClient.create().get().uri(billing+"api/invoices/"+invoiceId).retrieve().body(Map.class);
-        Map<String,Object> invoice = (Map<String,Object>)response.get("data");
-        String code = invoice.get("invoiceCode").toString().replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
-        BigDecimal amount = new BigDecimal(invoice.get("totalAmount").toString());
+        boolean isDeposit = "DEPOSIT".equalsIgnoreCase(invoiceType);
+        final String code;
+        final BigDecimal amount;
+        if (isDeposit) {
+            Map<String, Object> req = depositConfirmationService.getDepositRequest(invoiceId);
+            code = ("DATCOC" + invoiceId).toUpperCase(Locale.ROOT);
+            BigDecimal required = new BigDecimal(Objects.toString(req.get("requiredDepositAmount"), "0"));
+            BigDecimal paidSoFar = new BigDecimal(Objects.toString(req.get("paidDepositAmount"), "0"));
+            amount = required.subtract(paidSoFar).max(BigDecimal.ZERO);
+            if (amount.signum() <= 0) {
+                return Map.of("success", true, "matched", false);
+            }
+        } else {
+            String billing = discovery.getNextServerFromEureka("BILLING-SERVICE",false).getHomePageUrl();
+            Map<String,Object> response = RestClient.create().get().uri(billing+"api/invoices/"+invoiceId).retrieve().body(Map.class);
+            Map<String,Object> invoice = (Map<String,Object>)response.get("data");
+            code = invoice.get("invoiceCode").toString().replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
+            amount = new BigDecimal(invoice.get("totalAmount").toString());
+        }
         Map<String,Object> result = http.get().uri(uri -> {
             var builder = uri.path("/v2/transactions")
                     .queryParam("q", code)
@@ -57,8 +74,12 @@ public class SePayController {
         for (Map<String,Object> tx : transactions) {
             String content=Objects.toString(tx.get("transaction_content"),"").replaceAll("[^A-Za-z0-9]","").toUpperCase(Locale.ROOT);
             BigDecimal paid=new BigDecimal(Objects.toString(tx.get("amount_in"),"0"));
-            if(content.contains(code) && paid.compareTo(amount)==0) {
-                recorder.record(invoiceId,amount,"SEPAY-"+tx.get("id"),PaymentMethod.BANK_TRANSFER);
+            if(content.contains(code) && paid.compareTo(amount)>=0) {
+                String txCode = "SEPAY-" + tx.get("id");
+                recorder.record(invoiceId, amount, txCode, PaymentMethod.BANK_TRANSFER, isDeposit ? "DEPOSIT" : "ROOM");
+                if (isDeposit) {
+                    depositConfirmationService.confirmOnlineDeposit(invoiceId, amount, txCode);
+                }
                 return Map.of("success",true,"transaction",tx);
             }
         }

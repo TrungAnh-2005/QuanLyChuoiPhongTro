@@ -28,14 +28,15 @@ public class TenantServiceImpl implements TenantService {
     @Transactional
     public TenantDetailResponse createTenant(CreateTenantRequest request) {
         if (tenantRepository.existsByIdentityCard(request.getIdentityCard())) {
-            throw new AppException("Identity card (CCCD) already exists", HttpStatus.BAD_REQUEST, "IDENTITY_CARD_EXISTS");
+            throw new AppException("Số CCCD này đã tồn tại trong hệ thống.", HttpStatus.BAD_REQUEST, "IDENTITY_CARD_EXISTS");
         }
 
         if (tenantRepository.existsByPhone(request.getPhone())) {
-            throw new AppException("Phone number already registered", HttpStatus.BAD_REQUEST, "PHONE_EXISTS");
+            throw new AppException("Số điện thoại này đã được đăng ký.", HttpStatus.BAD_REQUEST, "PHONE_EXISTS");
         }
 
         Tenant tenant = Tenant.builder()
+                .userId(request.getUserId())
                 .fullName(request.getFullName().trim())
                 .identityCard(request.getIdentityCard().trim())
                 .birthDate(request.getBirthDate() != null ? request.getBirthDate() : java.time.LocalDate.of(2000, 1, 1))
@@ -127,8 +128,18 @@ public class TenantServiceImpl implements TenantService {
     }
 
     private TenantResponse mapToResponse(Tenant tenant) {
+        List<TenantDocumentDto> docs = tenant.getDocuments() != null
+                ? tenant.getDocuments().stream().map(d -> TenantDocumentDto.builder()
+                .id(d.getId())
+                .docType(d.getDocType())
+                .fileUrl(d.getFileUrl())
+                .uploadedAt(d.getUploadedAt())
+                .build()).collect(Collectors.toList())
+                : List.of();
+
         return TenantResponse.builder()
                 .id(tenant.getId())
+                .userId(tenant.getUserId())
                 .fullName(tenant.getFullName())
                 .identityCard(tenant.getIdentityCard())
                 .birthDate(tenant.getBirthDate())
@@ -139,6 +150,7 @@ public class TenantServiceImpl implements TenantService {
                 .address(tenant.getAddress())
                 .startDate(tenant.getStartDate())
                 .status(tenant.getStatus())
+                .documents(docs)
                 .createdAt(tenant.getCreatedAt())
                 .build();
     }

@@ -39,6 +39,7 @@ export default function StaffMaintenancePage() {
     return houses
       .filter((h) => {
         if (user?.isTestMode) return true;
+        if (h.ownerId != null && user?.id != null && String(h.ownerId) === String(user.id)) return true;
         const created = (h.createdBy || '').toLowerCase();
         const manager = (h.managerUsername || '').toLowerCase();
         return (created && created === u) || (manager && manager === u) || (user?.houseCode && h.code === user.houseCode);
@@ -67,7 +68,11 @@ export default function StaffMaintenancePage() {
       if (isAdmin) return true;
       if (!staffHouseCodes.length) return false;
       if (item.houseCode && staffHouseCodes.includes(item.houseCode)) return true;
-      const roomObj = rooms.find((r) => String(r.id) === String(item.roomId) || (item.room && r.number === item.room));
+      const roomObj = rooms.find((r) => (
+        item.roomId != null
+          ? String(r.id) === String(item.roomId)
+          : (!item.houseCode && item.room && r.number === item.room)
+      ));
       if (roomObj?.houseCode) return staffHouseCodes.includes(roomObj.houseCode);
       return Boolean(allowRoomPrefix && item.room?.startsWith('P.') && staffHouseCodes.includes('CS-01'));
     };

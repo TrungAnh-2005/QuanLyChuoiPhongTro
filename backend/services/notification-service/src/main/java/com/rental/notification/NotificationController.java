@@ -24,7 +24,7 @@ public class NotificationController {
     @GetMapping public Map<String, Object> list(@RequestHeader("X-User-Id") String userId,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         if (page < 0 || size < 1 || size > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid pagination");
-        return Map.of("success", true, "data", repository.findByUserIdOrderByCreatedAtDesc(user(userId), PageRequest.of(page, size)));
+        return Map.of("success", true, "data", repository.findByUserIdOrderByCreatedAtDescIdDesc(user(userId), PageRequest.of(page, size)));
     }
     @GetMapping("/unread-count") public Map<String, Object> unread(@RequestHeader("X-User-Id") String userId) {
         return Map.of("success", true, "data", repository.countByUserIdAndReadFalse(user(userId)));

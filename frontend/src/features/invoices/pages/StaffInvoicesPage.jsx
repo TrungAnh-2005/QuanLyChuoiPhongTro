@@ -40,6 +40,7 @@ export default function StaffInvoicesPage({ forcedTab }) {
     contracts = [],
     saasInvoices = [],
     createSaasInvoice,
+    cancelSaasInvoice,
     paySaasInvoice,
     updateLandlordPackage,
     landlords = []
@@ -82,8 +83,8 @@ export default function StaffInvoicesPage({ forcedTab }) {
     );
   }, [user, landlords]);
 
-  const landlordPackageCode = currentLandlord?.packageCode || (isZeroSandbox ? 'NONE' : user?.username === 'staff2' ? 'BASIC' : 'PRO');
-  const isTrialOrNone = landlordPackageCode === 'NONE' || currentLandlord?.status === 'TRIAL';
+  const landlordPackageCode = currentLandlord?.packageCode || currentLandlord?.subscriptionPackage || (isZeroSandbox ? 'NONE' : user?.username === 'staff2' ? 'BASIC' : 'PRO');
+  const isTrialOrNone = !['BASIC', 'PRO', 'ENTERPRISE'].includes(String(landlordPackageCode).toUpperCase()) || currentLandlord?.status === 'TRIAL';
 
   // Lọc cơ sở mà Staff quản lý
   const staffManageableHouses = useMemo(() => {
@@ -124,6 +125,27 @@ export default function StaffInvoicesPage({ forcedTab }) {
     });
   }, [saasInvoices, currentLandlord, user]);
 
+  const pendingSaasInvoice = useMemo(
+    () => displayedSaasInvoices.find((inv) => inv.status !== 'PAID') || null,
+    [displayedSaasInvoices]
+  );
+
+  const openPaymentForSaasInvoice = (inv) => {
+    if (!inv) return;
+    setPayingInvoice({
+      ...inv,
+      id: inv.id,
+      code: inv.code,
+      total: inv.amount ?? inv.total,
+      amount: inv.amount ?? inv.total,
+      room: inv.packageCode || 'Gói Bản Quyền SaaS',
+      tenant: 'CTCP SaaS Trọ Việt (Web Admin)',
+      packageCode: inv.packageCode || 'ENTERPRISE',
+      landlordId: inv.landlordId || currentLandlord?.id || user?.id || (user?.username === 'staff2' ? 2 : 1),
+      isSaas: true
+    });
+  };
+
   const handleConfirmPurchase = async (planData) => {
     try {
       const targetLandlordId = currentLandlord?.id || user?.id || (user?.username === 'staff2' ? 2 : 1);
@@ -131,7 +153,7 @@ export default function StaffInvoicesPage({ forcedTab }) {
       dueDateObj.setDate(dueDateObj.getDate() + 7);
       const dueDate = dueDateObj.toISOString().slice(0, 10);
 
-      await createSaasInvoice({
+      const res = await createSaasInvoice({
         landlordId: targetLandlordId,
         packageName: planData.packageName,
         packageCode: planData.packageCode,
@@ -139,13 +161,32 @@ export default function StaffInvoicesPage({ forcedTab }) {
         amount: planData.amount,
         dueDate
       });
+      const createdInv = res?.data || res;
 
       setShowBuyPackageModal(false);
+      openPaymentForSaasInvoice({
+        ...createdInv,
+        packageName: createdInv?.packageName || planData.packageName,
+        packageCode: createdInv?.packageCode || planData.packageCode,
+        amount: createdInv?.amount ?? planData.amount,
+        landlordId: createdInv?.landlordId || targetLandlordId
+      });
+    } catch (error) {
+      window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
+      setBatchSentToast({ success: false, message: error.message });
+      setTimeout(() => setBatchSentToast(null), 5000);
+      return { success: false, error: error.message };
+    }
+  };
+
+  const handleCancelSaasInvoice = async (invoiceId) => {
+    try {
+      await cancelSaasInvoice(invoiceId);
       setBatchSentToast({
         success: true,
-        message: `Đã tạo hóa đơn mua gói ${planData.packageName}. Vui lòng thanh toán để Admin đối soát và kích hoạt gói!`
+        message: 'Đã hủy hóa đơn SaaS chưa thanh toán!'
       });
-      setTimeout(() => setBatchSentToast(null), 5000);
+      setTimeout(() => setBatchSentToast(null), 4000);
     } catch (error) {
       window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
       return { success: false, error: error.message };
@@ -451,14 +492,35 @@ export default function StaffInvoicesPage({ forcedTab }) {
               </div>
 
               <div className="flex flex-col sm:flex-row lg:flex-col gap-3 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setShowBuyPackageModal(true)}
-                  className="btn-press btn-shimmer px-4 py-3 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all"
-                >
-                  <Sparkles className="w-4 h-4 text-slate-950" />
-                  <span>{isTrialOrNone ? '⚡ Mua Gói Bản Quyền SaaS' : '✨ Nâng Cấp / Đổi Gói'}</span>
-                </button>
+                {pendingSaasInvoice ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openPaymentForSaasInvoice(pendingSaasInvoice)}
+                      className="btn-press btn-shimmer px-4 py-3 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                    >
+                      <CreditCard className="w-4 h-4 text-slate-950" />
+                      <span>💳 Thanh Toán Hóa Đơn Đang Chờ</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowBuyPackageModal(true)}
+                      className="px-4 py-2 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl border border-white/20 flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                      <span>Xem / Hủy Gói Đã Tạo</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowBuyPackageModal(true)}
+                    className="btn-press btn-shimmer px-4 py-3 bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:from-amber-500 hover:to-orange-600 text-slate-950 font-black text-xs sm:text-sm rounded-xl shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all"
+                  >
+                    <Sparkles className="w-4 h-4 text-slate-950" />
+                    <span>{isTrialOrNone ? '⚡ Mua Gói Bản Quyền SaaS' : '✨ Nâng Cấp / Đổi Gói'}</span>
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -517,27 +579,24 @@ export default function StaffInvoicesPage({ forcedTab }) {
                         </td>
                         <td className="py-4 px-5 text-right space-x-1.5">
                           {inv.status !== 'PAID' ? (
-                            <button
-                              onClick={() => {
-                                setPayingInvoice({
-                                  ...inv,
-                                  id: inv.id,
-                                  code: inv.code,
-                                  total: inv.amount,
-                                  amount: inv.amount,
-                                  room: inv.packageCode || 'Gói Bản Quyền SaaS',
-                                  tenant: 'CTCP SaaS Trọ Việt (Web Admin)',
-                                  packageCode: inv.packageCode || 'ENTERPRISE',
-                                  landlordId: inv.landlordId || (user?.username === 'staff2' ? 2 : 1),
-                                  isSaas: true
-                                });
-                              }}
-                              className="px-3 py-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-bold text-xs rounded-xl shadow-xs transition btn-press inline-flex items-center gap-1.5 cursor-pointer"
-                              title="Nộp tiền cước cho Admin qua VNPay, MoMo hoặc VietQR"
-                            >
-                              <CreditCard className="w-3.5 h-3.5" />
-                              <span>Nộp Tiền SePay / VNPay / MoMo</span>
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() => openPaymentForSaasInvoice(inv)}
+                                className="px-3 py-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white font-bold text-xs rounded-xl shadow-xs transition btn-press inline-flex items-center gap-1.5 cursor-pointer"
+                                title="Nộp tiền cước cho Admin qua VNPay, MoMo hoặc VietQR"
+                              >
+                                <CreditCard className="w-3.5 h-3.5" />
+                                <span>Nộp Tiền SePay / VNPay / MoMo</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCancelSaasInvoice(inv.id)}
+                                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs rounded-xl transition cursor-pointer"
+                                title="Hủy hóa đơn chưa thanh toán này"
+                              >
+                                Hủy
+                              </button>
+                            </div>
                           ) : (
                             <button
                               onClick={() => setSelectedSaasInvoice(inv)}
@@ -979,6 +1038,12 @@ export default function StaffInvoicesPage({ forcedTab }) {
         isOpen={showBuyPackageModal}
         onClose={() => setShowBuyPackageModal(false)}
         currentLandlord={currentLandlord}
+        existingUnpaidInvoice={pendingSaasInvoice}
+        onPayExistingInvoice={(inv) => {
+          setShowBuyPackageModal(false);
+          openPaymentForSaasInvoice(inv);
+        }}
+        onCancelUnpaidInvoice={handleCancelSaasInvoice}
         onConfirmPurchase={handleConfirmPurchase}
       />
 

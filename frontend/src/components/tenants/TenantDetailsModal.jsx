@@ -1,4 +1,5 @@
 import Modal from '../shared/Modal.jsx';
+import { CccdPhotoGallery } from './ResidentCccdModal.jsx';
 import { User } from 'lucide-react';
 import { X } from 'lucide-react';
 import { ShieldCheck } from 'lucide-react';
@@ -11,7 +12,7 @@ import { Edit3 } from 'lucide-react';
 import { Key } from 'lucide-react';
 
 export default function TenantDetailsModal({ handleOpenResetPassword, isStaffOrAdmin, selectedTenant, setEditingTenant, setSelectedTenant }) {
-  return (<Modal isOpen={!!selectedTenant} onClose={() => setSelectedTenant(null)} maxWidth="max-w-lg">
+  return (<Modal isOpen={!!selectedTenant} onClose={() => setSelectedTenant(null)} maxWidth="max-w-xl">
         {selectedTenant && (
           <>
             {/* Header */}
@@ -134,6 +135,21 @@ export default function TenantDetailsModal({ handleOpenResetPassword, isStaffOrA
                     <strong className="text-rose-600">Bị mất cọc</strong>
                   </div>
                 </div>
+              </div>
+
+              {/* Ảnh CCCD Định Danh */}
+              <div className="border border-indigo-100 bg-indigo-50/30 p-4 rounded-2xl space-y-2.5">
+                <div className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                  <span>Ảnh CCCD Định Danh</span>
+                </div>
+                <CccdPhotoGallery
+                  key={selectedTenant.id || selectedTenant.cccd}
+                  frontUrl={selectedTenant.cccdFrontUrl}
+                  backUrl={selectedTenant.cccdBackUrl}
+                  heightClass="h-40"
+                  compactEmpty={true}
+                />
               </div>
             </div>
 

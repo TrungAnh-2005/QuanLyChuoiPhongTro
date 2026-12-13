@@ -4,7 +4,8 @@ export function filterManagedProperties(properties, user) {
 
   const username = user?.username?.toLowerCase();
   return properties.filter(property => (
-    (username && property.createdBy?.toLowerCase() === username)
+    (user?.id != null && property.ownerId != null && String(property.ownerId) === String(user.id))
+    || (username && property.createdBy?.toLowerCase() === username)
     || (username && property.managerUsername?.toLowerCase() === username)
     || (user?.houseCode && property.code === user.houseCode)
   ));

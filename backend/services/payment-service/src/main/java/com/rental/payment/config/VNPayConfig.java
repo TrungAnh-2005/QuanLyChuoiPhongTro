@@ -14,13 +14,13 @@ import java.util.*;
 @Getter
 public class VNPayConfig {
 
-    @Value("${rental.vnpay.tmn-code:2QXUI4B4}")
+    @Value("${rental.vnpay.tmn-code:5M743X4I}")
     private String vnpTmnCode;
 
-    @Value("${rental.vnpay.hash-secret:RAOCTNVARZPHNZRFLKJVAGYUYGRDYNNX}")
+    @Value("${rental.vnpay.hash-secret:ZGVQTQLQSQBWDYIYQPVJLHBCYKKFBSHX}")
     private String vnpHashSecret;
 
-    @Value("${rental.vnpay.pay-url:https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}")
+    @Value("${rental.vnpay.pay-url:https://sandbox.vnpaytest.vn/paymentv2/vpcpay.html}")
     private String vnpPayUrl;
 
     @Value("${rental.vnpay.return-url:http://localhost:5173/payment/vnpay-return}")

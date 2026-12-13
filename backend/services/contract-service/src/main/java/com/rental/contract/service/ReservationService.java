@@ -1,6 +1,9 @@
 package com.rental.contract.service;
 
 import com.rental.contract.client.RoomClient;
+import com.rental.contract.client.TenantClient;
+import com.rental.contract.client.dto.RoomDto;
+import com.rental.contract.client.dto.TenantDto;
 import com.rental.contract.entity.DepositReceipt;
 import com.rental.contract.entity.RoomRequest;
 import com.rental.contract.repository.DepositReceiptRepository;
@@ -8,22 +11,30 @@ import com.rental.contract.repository.RoomRequestRepository;
 import feign.FeignException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.time.LocalDateTime;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 @Service
@@ -38,6 +49,14 @@ public class ReservationService {
 
     @Value("${contract.reservation.hold-hours:24}")
     private long holdHours = 24;
+
+    @Value("${services.notification.url:http://127.0.0.1:8089}")
+    private String notificationServiceUrl = "http://127.0.0.1:8089";
+
+    @Autowired(required = false)
+    private TenantClient tenantClient;
+
+    private final RestTemplate restTemplate = new RestTemplate();
 
     public static String normalizeType(String type) {
         if (type == null) return null;
@@ -101,10 +120,12 @@ public class ReservationService {
             // Timeout/5xx may have committed remotely: retain the durable PENDING identity for retry.
             throw remoteFailure(error);
         }
+        AtomicBoolean newlyHeld = new AtomicBoolean(false);
         RoomRequest finalized = durable(() -> {
             RoomRequest current = locked(pending.getId());
             if ("PENDING".equals(current.getStatus()) && current.getHoldExpiresAt().isAfter(Instant.now())) {
                 current.setStatus("HOLDING");
+                newlyHeld.set(true);
                 requests.save(current);
             }
             return current;
@@ -113,6 +134,11 @@ public class ReservationService {
             // Cancellation/expiry can win while the network call is in flight. Undo that late hold.
             release(finalized);
             throw conflict("Reservation was cancelled or expired while acquiring its hold");
+        }
+        if (newlyHeld.get()) {
+            RoomRequest heldSnapshot = finalized;
+            RoomDto roomSnapshot = room;
+            java.util.concurrent.CompletableFuture.runAsync(() -> notifyLandlordNewDepositRequest(heldSnapshot, roomSnapshot));
         }
         return finalized;
     }
@@ -142,6 +168,9 @@ public class ReservationService {
         intent.setRequiredDepositAmount(price);
         intent.setRentalPriceSnapshot(price);
         intent.setPaidDepositAmount(BigDecimal.ZERO);
+        if (intent.getDepositApproved() == null) {
+            intent.setDepositApproved(false);
+        }
         intent.setHoldExpiresAt(Instant.now().plusSeconds(Math.max(1, holdHours) * 3600));
         intent.setReservationKey(key(intent));
         return requests.saveAndFlush(intent);
@@ -150,6 +179,25 @@ public class ReservationService {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public RoomRequest approveLegacy(Long id) {
         return outsideTransaction(() -> reserve(durable(() -> locked(id))));
+    }
+
+    @Transactional(readOnly = true)
+    public RoomRequest getRequest(Long id) {
+        return requests.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Request not found"));
+    }
+
+    @Transactional
+    public RoomRequest approveDeposit(Long id) {
+        RoomRequest request = locked(id);
+        ensureLive(request);
+        if (!Boolean.TRUE.equals(request.getDepositApproved())) {
+            request.setDepositApproved(true);
+            request = requests.save(request);
+            RoomRequest approvedSnapshot = request;
+            java.util.concurrent.CompletableFuture.runAsync(() -> notifyTenantDepositApproved(approvedSnapshot));
+        }
+        return request;
     }
 
     @Transactional
@@ -175,14 +223,21 @@ public class ReservationService {
         receipts.saveAndFlush(DepositReceipt.builder().requestId(id).receiptReference(reference)
                 .amount(amount).confirmedAt(LocalDateTime.now()).build());
         request.setPaidDepositAmount(total);
-        if (total.compareTo(request.getRequiredDepositAmount()) == 0) {
+        boolean fullyPaid = total.compareTo(request.getRequiredDepositAmount()) == 0;
+        if (fullyPaid) {
+            request.setDepositApproved(true);
             var contract = contracts.createReservedContract(request);
             request.setContractId(contract.getId());
             request.setStatus("APPROVED");
             request.setReservationKey(null);
             request.setReviewedAt(LocalDateTime.now());
         }
-        return requests.save(request);
+        RoomRequest saved = requests.save(request);
+        if (fullyPaid) {
+            RoomRequest paidSnapshot = saved;
+            java.util.concurrent.CompletableFuture.runAsync(() -> notifyDepositPaid(paidSnapshot));
+        }
+        return saved;
     }
 
     @Transactional
@@ -309,4 +364,110 @@ public class ReservationService {
 
     private static ResponseStatusException badRequest(String message) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, message); }
     private static ResponseStatusException conflict(String message) { return new ResponseStatusException(HttpStatus.CONFLICT, message); }
+
+    private void notifyLandlordNewDepositRequest(RoomRequest request, RoomDto room) {
+        if (room == null || room.getBoardingHouseOwnerId() == null) return;
+        TenantDto tenant = fetchTenantSafely(request.getTenantId());
+        String tenantLabel = tenant != null && tenant.getFullName() != null ? tenant.getFullName() : "Khách thuê #" + request.getTenantId();
+        String roomLabel = room.getRoomNumber() != null ? room.getRoomNumber() : "#" + request.getTargetRoomId();
+        String houseLabel = room.getBoardingHouseName() != null ? " (" + room.getBoardingHouseName() + ")" : "";
+        String amountText = formatVnd(request.getRequiredDepositAmount());
+        String title = "Yêu cầu đặt cọc mới - Phòng " + roomLabel;
+        String content = tenantLabel + " vừa gửi yêu cầu đặt cọc Phòng " + roomLabel + houseLabel
+                + " với số tiền cọc 1 tháng tiền phòng là " + amountText
+                + ". Vui lòng mở Đơn cư dân & đặt cọc để xác nhận cho khách thanh toán.";
+        sendNotification(room.getBoardingHouseOwnerId(), title, content, "DEPOSIT_REQUEST");
+    }
+
+    private void notifyTenantDepositApproved(RoomRequest request) {
+        TenantDto tenant = fetchTenantSafely(request.getTenantId());
+        if (tenant == null || tenant.getUserId() == null) return;
+        RoomDto room = fetchRoomSafely(request.getTargetRoomId());
+        String roomLabel = room != null && room.getRoomNumber() != null ? room.getRoomNumber() : "#" + request.getTargetRoomId();
+        String houseLabel = room != null && room.getBoardingHouseName() != null ? " - " + room.getBoardingHouseName() : "";
+        String amountText = formatVnd(request.getRequiredDepositAmount());
+        String title = "Chủ trọ đã xác nhận cho đặt cọc phòng " + roomLabel;
+        String content = "Yêu cầu đặt cọc Phòng " + roomLabel + houseLabel + " đã được chủ trọ xác nhận. "
+                + "Vui lòng bấm vào thông báo này để thanh toán tiền cọc 1 tháng (" + amountText + ") qua VNPay, MoMo hoặc SePay.";
+        sendNotification(tenant.getUserId(), title, content, "DEPOSIT_APPROVED");
+    }
+
+    private void notifyDepositPaid(RoomRequest request) {
+        RoomDto room = fetchRoomSafely(request.getTargetRoomId());
+        TenantDto tenant = fetchTenantSafely(request.getTenantId());
+        String roomLabel = room != null && room.getRoomNumber() != null ? room.getRoomNumber() : "#" + request.getTargetRoomId();
+        String amountText = formatVnd(request.getRequiredDepositAmount());
+        if (tenant != null && tenant.getUserId() != null) {
+            sendNotification(
+                    tenant.getUserId(),
+                    "Đặt cọc Phòng " + roomLabel + " thành công",
+                    "Bạn đã thanh toán đủ tiền cọc (" + amountText + ") cho Phòng " + roomLabel + ". Hợp đồng thuê phòng đã được kích hoạt tại Trọ của bạn!",
+                    "DEPOSIT_PAID"
+            );
+        }
+        if (room != null && room.getBoardingHouseOwnerId() != null) {
+            String tenantLabel = tenant != null && tenant.getFullName() != null ? tenant.getFullName() : "Khách thuê #" + request.getTenantId();
+            sendNotification(
+                    room.getBoardingHouseOwnerId(),
+                    "Đã nhận đủ tiền cọc Phòng " + roomLabel,
+                    tenantLabel + " đã thanh toán đủ " + amountText + " tiền cọc cho Phòng " + roomLabel + ". Hợp đồng đã tự động kích hoạt.",
+                    "DEPOSIT_PAID"
+            );
+        }
+    }
+
+    private TenantDto fetchTenantSafely(Long tenantId) {
+        if (tenantClient == null || tenantId == null) return null;
+        try {
+            var res = tenantClient.getTenantById(tenantId);
+            TenantDto detail = res != null ? res.getData() : null;
+            if (detail != null && detail.getUserId() != null) {
+                return detail;
+            }
+            var listRes = tenantClient.getTenants();
+            if (listRes != null && listRes.getData() != null) {
+                return listRes.getData().stream()
+                        .filter(t -> tenantId.equals(t.getId()))
+                        .findFirst()
+                        .orElse(detail);
+            }
+            return detail;
+        } catch (Exception ex) {
+            log.debug("Could not resolve tenant {} for notification: {}", tenantId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private RoomDto fetchRoomSafely(Long roomId) {
+        if (rooms == null || roomId == null) return null;
+        try {
+            var res = rooms.getRoomById(roomId);
+            return res != null ? res.getData() : null;
+        } catch (Exception ex) {
+            log.debug("Could not resolve room {} for notification: {}", roomId, ex.getMessage());
+            return null;
+        }
+    }
+
+    private String formatVnd(BigDecimal amount) {
+        if (amount == null) return "0 đ";
+        NumberFormat fmt = NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN"));
+        return fmt.format(amount) + " đ";
+    }
+
+    private void sendNotification(Long userId, String title, String content, String type) {
+        if (userId == null || notificationServiceUrl == null || notificationServiceUrl.isBlank()) return;
+        try {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-User-Roles", "ROLE_ADMIN");
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(
+                    Map.of("userId", userId, "title", title, "content", content, "type", type),
+                    headers
+            );
+            restTemplate.postForObject(notificationServiceUrl + "/api/notifications", entity, Map.class);
+        } catch (Exception ex) {
+            log.warn("Failed to send {} notification to user {}: {}", type, userId, ex.getMessage());
+        }
+    }
 }

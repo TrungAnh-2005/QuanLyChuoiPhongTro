@@ -22,6 +22,7 @@ public class RoomDetailResponse {
     private Long buildingId;
     private String buildingName;
     private Long boardingHouseId;
+    private Long boardingHouseOwnerId;
     private String boardingHouseName;
     private String roomNumber;
     private BigDecimal basePrice;

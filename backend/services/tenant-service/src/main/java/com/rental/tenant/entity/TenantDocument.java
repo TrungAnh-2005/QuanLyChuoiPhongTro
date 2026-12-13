@@ -28,7 +28,7 @@ public class TenantDocument {
     @Column(name = "doc_type", nullable = false, length = 50)
     private String docType;
 
-    @Column(name = "file_url", nullable = false, length = 500)
+    @Column(name = "file_url", nullable = false, columnDefinition = "MEDIUMTEXT")
     private String fileUrl;
 
     @CreatedDate

@@ -19,6 +19,8 @@ import java.util.List;
 @AllArgsConstructor
 public class CreateTenantRequest {
 
+    private Long userId;
+
     @NotBlank(message = "Full name is required")
     private String fullName;
 

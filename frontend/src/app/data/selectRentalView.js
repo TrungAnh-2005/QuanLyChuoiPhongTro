@@ -2,10 +2,46 @@ import { mapRoom } from '../../features/rooms/room.mapper.js';
 import { mapProperty } from '../../features/properties/property.mapper.js';
 
 export function selectRentalView(state, { billingMonth, drafts, user, testMode }) {
+    const extractDocUrl = (docs, type) => {
+      if (!Array.isArray(docs)) return '';
+      const found = docs.find(d => String(d?.docType || d?.doc_type || '').toUpperCase() === type);
+      return found?.fileUrl || found?.file_url || '';
+    };
     const houses = state.boardingHouses.map(mapProperty);
-    const rooms = state.rooms.map(r => mapRoom(r, houses, state.contracts));
+    const rooms = state.rooms.map(r => mapRoom(r, houses, state.contracts, state.roomMembers));
     const contracts = state.contracts.map(c => ({ ...c, roomNumber: rooms.find(r => r.id === c.roomId)?.number, tenantName: state.tenants.find(t => t.id === c.tenantId)?.fullName, houseCode: rooms.find(r => r.id === c.roomId)?.houseCode }));
-    const tenants = state.tenants.map(t => { const active = contracts.filter(c => c.status === 'ACTIVE' && (c.tenantId === t.id || state.roomMembers.some(m=>m.tenantId===t.id && m.contractId===c.id && m.status!=='MOVED_OUT'))); const r = rooms.find(r => r.id === active[0]?.roomId); return { ...t, name: t.fullName, cccd: t.identityCard, room: r?.number || null, rooms: active.map(c => c.roomNumber), houseCode: r?.houseCode, house: r?.house, contractStart: active[0]?.startDate, contractEnd: active[0]?.endDate, deposit: Number(active[0]?.depositAmount || 0) }; });
+    const tenants = state.tenants.map(t => {
+      const memberContracts = state.roomMembers.filter(m => m.tenantId === t.id).map(m => m.contractId);
+      const allTenantContracts = contracts.filter(c => c.tenantId === t.id || memberContracts.includes(c.id));
+      const active = contracts.filter(c => c.status === 'ACTIVE' && (c.tenantId === t.id || state.roomMembers.some(m => m.tenantId === t.id && m.contractId === c.id && m.status !== 'MOVED_OUT')));
+      const past = allTenantContracts.filter(c => !active.some(a => a.id === c.id)).sort((a, b) => Number(b.id) - Number(a.id));
+      const primaryRoom = rooms.find(r => r.id === active[0]?.roomId);
+      const lastPastRoom = rooms.find(r => r.id === past[0]?.roomId);
+      const activeHouseCodes = [...new Set(active.map(c => rooms.find(rm => rm.id === c.roomId)?.houseCode).filter(Boolean))];
+      const houseCodes = [...new Set(allTenantContracts.map(c => rooms.find(rm => rm.id === c.roomId)?.houseCode).filter(Boolean))];
+      const docs = Array.isArray(t.documents) ? t.documents : [];
+      return {
+        ...t,
+        documents: docs,
+        cccdFrontUrl: t.cccdFrontUrl || extractDocUrl(docs, 'CCCD_FRONT'),
+        cccdBackUrl: t.cccdBackUrl || extractDocUrl(docs, 'CCCD_BACK'),
+        name: t.fullName,
+        cccd: t.identityCard,
+        roomId: primaryRoom?.id || null,
+        room: primaryRoom?.number || null,
+        rooms: active.map(c => c.roomNumber).filter(Boolean),
+        activeContractIds: active.map(c => c.id),
+        houseCode: primaryRoom?.houseCode || lastPastRoom?.houseCode || null,
+        house: primaryRoom?.house || lastPastRoom?.house || null,
+        houseCodes,
+        activeHouseCodes,
+        previousRoom: !primaryRoom ? (lastPastRoom?.number || t.previousRoom || null) : t.previousRoom,
+        previousHouseCode: lastPastRoom?.houseCode || null,
+        contractStart: active[0]?.startDate || past[0]?.startDate,
+        contractEnd: active[0]?.endDate || past[0]?.endDate,
+        deposit: Number(active[0]?.depositAmount ?? past[0]?.depositAmount ?? 0),
+      };
+    });
     const allInvoices = state.invoices.map(i => {
       const r = rooms.find(r => r.id === i.roomId);
       const t = tenants.find(t => t.id === i.tenantId);
@@ -39,12 +75,29 @@ export function selectRentalView(state, { billingMonth, drafts, user, testMode }
     });
     const invoices = allInvoices.filter(i => i.monthKey === billingMonth);
     const tickets = state.tickets.map(t => ({ ...t, room: rooms.find(r => r.id === t.roomId)?.number, houseCode: rooms.find(r => r.id === t.roomId)?.houseCode, tenant: tenants.find(x => x.id === t.tenantId)?.fullName, issue: t.description, date: t.requestedDate }));
-    const enrich = rows => rows.map(row => ({ ...row, room: rooms.find(r => r.id === row.roomId)?.number, roomNumber: rooms.find(r => r.id === row.roomId)?.number, houseCode: rooms.find(r => r.id === row.roomId)?.houseCode, tenantName: tenants.find(t => t.id === row.tenantId)?.fullName }));
+    const enrich = rows => rows.map(row => ({ ...row, room: rooms.find(r => r.id === row.roomId)?.number, roomNumber: rooms.find(r => r.id === row.roomId)?.number, houseCode: rooms.find(r => r.id === row.roomId)?.houseCode, house: rooms.find(r => r.id === row.roomId)?.house, tenantName: tenants.find(t => t.id === row.tenantId)?.fullName }));
     const meters = rooms.map(r => {
       const readings = state.readings.filter(m => m.roomId === r.id && m.readingDate?.startsWith(billingMonth)).sort((a,b) => b.id - a.id);
       const e = readings.find(m => m.meterType === 'ELECTRICITY'), w = readings.find(m => m.meterType === 'WATER');
       return { ...r, id: r.id, roomId: r.id, room: r.number, tenant: tenants.find(t => t.room === r.number && t.houseCode === r.houseCode)?.fullName, oldElec: e?.oldReading ?? 0, newElec: e?.newReading ?? 0, oldWater: w?.oldReading ?? 0, newWater: w?.newReading ?? 0, elecPrice: Number(e?.unitPrice ?? 3500), waterPrice: Number(w?.unitPrice ?? 25000), recorded: !!e && !!w, paid: invoices.some(i => i.roomId === r.id && i.status === 'PAID'), ...drafts[r.id] };
     });
-    return { ...state, allInvoices: allInvoices, landlordProfiles:state.landlordProfiles.map(p=>({...p,username:p.userId===user?.id?user.username:state.landlords.find(l=>l.id===p.userId)?.username})), boardingHouses: houses, rooms, tenants, contracts, invoices, tickets, meters, roomMembers: enrich(state.roomMembers).map(m => ({ ...m, fullName: tenants.find(t => t.id === m.tenantId)?.fullName, cccd: tenants.find(t => t.id === m.tenantId)?.cccd, temporaryResidenceStatus: m.temporaryResidenceStatus || m.tempResidenceStatus })), roomRequests: state.roomRequests.map(q => ({ ...q, tenant: tenants.find(t => t.id === q.tenantId)?.fullName, tenantName: tenants.find(t => t.id === q.tenantId)?.fullName, phone: tenants.find(t => t.id === q.tenantId)?.phone, houseCode: rooms.find(r => r.id === q.targetRoomId)?.houseCode, roomNumber: rooms.find(r => r.id === q.targetRoomId)?.number, targetRoom: rooms.find(r => r.id === q.targetRoomId)?.number, currentRoom: rooms.find(r => r.id === q.currentRoomId)?.number })), roommateRequestsV2: enrich(state.roommateRequestsV2), moveOutSettlements: enrich(state.moveOutSettlements), meterDisputes: enrich(state.meterDisputes), houseServiceConfigs: state.houseServiceConfigs.map(c => ({ ...c, houseCode: houses.find(h => h.id === c.boardingHouseId)?.code })), landlords: (testMode && user?.role !== 'ADMIN' ? [{...user,packageCode:'ENTERPRISE',status:'ACTIVE'}] : state.landlords).map(l => ({ ...l, isLocked: l.status === 'LOCKED' })) };
+    return { ...state, allInvoices: allInvoices, landlordProfiles:state.landlordProfiles.map(p=>{ const matched = state.landlords.find(l=>String(l.id)===String(p.userId)); return {...p,username:p.userId===user?.id?user.username:matched?.username, landlordName: p.landlordName || p.fullName || matched?.fullName, landlordPhone: p.landlordPhone || p.phone || matched?.phone}; }), boardingHouses: houses, rooms, tenants, contracts, invoices, tickets, meters, roomMembers: enrich(state.roomMembers).map(m => {
+      const matchedTenant = tenants.find(t => t.id === m.tenantId);
+      const memberDocs = m.documents?.length ? m.documents : (matchedTenant?.documents || []);
+      return {
+        ...m,
+        fullName: m.fullName || matchedTenant?.fullName,
+        phone: m.phone || matchedTenant?.phone || '',
+        email: m.email || matchedTenant?.email || '',
+        cccd: m.cccd || matchedTenant?.cccd || '',
+        hometown: m.hometown || matchedTenant?.hometown || '',
+        address: m.address || matchedTenant?.address || '',
+        permanentAddress: m.permanentAddress || matchedTenant?.address || matchedTenant?.hometown || '',
+        documents: memberDocs,
+        cccdFrontUrl: m.cccdFrontUrl || matchedTenant?.cccdFrontUrl || extractDocUrl(memberDocs, 'CCCD_FRONT'),
+        cccdBackUrl: m.cccdBackUrl || matchedTenant?.cccdBackUrl || extractDocUrl(memberDocs, 'CCCD_BACK'),
+        temporaryResidenceStatus: m.temporaryResidenceStatus || m.tempResidenceStatus,
+      };
+    }), roomRequests: state.roomRequests.map(q => ({ ...q, tenant: tenants.find(t => t.id === q.tenantId)?.fullName, tenantName: tenants.find(t => t.id === q.tenantId)?.fullName, phone: tenants.find(t => t.id === q.tenantId)?.phone, houseCode: rooms.find(r => r.id === q.targetRoomId)?.houseCode, roomNumber: rooms.find(r => r.id === q.targetRoomId)?.number, targetRoom: rooms.find(r => r.id === q.targetRoomId)?.number, currentRoom: rooms.find(r => r.id === q.currentRoomId)?.number })), roommateRequestsV2: enrich(state.roommateRequestsV2), moveOutSettlements: enrich(state.moveOutSettlements), meterDisputes: enrich(state.meterDisputes), houseServiceConfigs: state.houseServiceConfigs.map(c => ({ ...c, houseCode: houses.find(h => h.id === c.boardingHouseId)?.code })), landlords: (testMode && user?.role !== 'ADMIN' ? [{...user,packageCode:'ENTERPRISE',status:'ACTIVE'}] : state.landlords).map(l => ({ ...l, isLocked: l.status === 'LOCKED' })) };
   
 }

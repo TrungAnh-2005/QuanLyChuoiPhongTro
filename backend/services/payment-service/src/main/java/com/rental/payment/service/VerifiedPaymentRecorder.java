@@ -9,8 +9,19 @@ import java.math.BigDecimal;
 public class VerifiedPaymentRecorder {
     private final PaymentRepository repository;
     private final PaymentService payments;
+
     public synchronized void record(Long invoiceId, BigDecimal amount, String transactionCode, PaymentMethod method) {
+        record(invoiceId, amount, transactionCode, method, "ROOM");
+    }
+
+    public synchronized void record(Long invoiceId, BigDecimal amount, String transactionCode, PaymentMethod method, String invoiceType) {
         if (repository.findByTransactionCode(transactionCode).isPresent()) return;
-        payments.createPayment(CreatePaymentRequest.builder().invoiceId(invoiceId).amount(amount).transactionCode(transactionCode).paymentMethod(method).build());
+        payments.createPayment(CreatePaymentRequest.builder()
+                .invoiceId(invoiceId)
+                .amount(amount)
+                .transactionCode(transactionCode)
+                .paymentMethod(method)
+                .invoiceType(invoiceType)
+                .build());
     }
 }

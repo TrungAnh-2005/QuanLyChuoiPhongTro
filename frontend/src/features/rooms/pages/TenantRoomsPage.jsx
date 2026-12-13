@@ -2,8 +2,11 @@ import { getHouseFullAddress } from '../../properties/property.presentation.js';
 import { buildTenantPropertyCatalog, roomBelongsToProperty } from '../../properties/property.catalog.js';
 import { mapProperty } from '../../properties/property.mapper.js';
 import { getRoomImage } from '../room.presentation.js';
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../../../shared/api/client';
+import PaymentModal from '../../../components/payments/PaymentModal';
+import { depositProgress } from '../room.rules.js';
 import { data as extractApiData, camel } from '../../../shared/utils/data.js';
 
 import {
@@ -12,6 +15,8 @@ import {
   ChevronRight,
   Search,
   FileText,
+  Users,
+  UserPlus,
   X
 } from 'lucide-react';
 import { useData } from '../../../shared/data/RentalDataContext';
@@ -39,6 +44,11 @@ function TenantRoomMarketplace({ currentTenant }) {
     submitRoomRequest,
     refreshData
   } = useData();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [payingDeposit, setPayingDeposit] = useState(null);
+  const autoOpenedDepositIdsRef = useRef(new Set());
+  const prevApprovedIdsRef = useRef(null);
 
   const [selectedHouse, setSelectedHouse] = useState('ALL');
   const [selectedDistrict, setSelectedDistrict] = useState(null);
@@ -61,9 +71,87 @@ function TenantRoomMarketplace({ currentTenant }) {
   const newlyHeldRooms = useRef(new Map());
   const ownRequests = tenantRoomRequests(roomRequests, currentTenant?.id);
   const activeHolds = ownRequests.filter(req => isRentalRequest(req) && req.status === 'HOLDING');
+  const activeRoommateRequests = ownRequests.filter(
+    req => req.type === 'ROOMMATE' && ['WAITING_ROOMMATES', 'ROOMMATES_APPROVED', 'PENDING'].includes(req.status)
+  );
   useReservationRefresh(activeHolds.length > 0 || rooms.some(room => room.status === 'HOLDING'));
   const [showRequestsHistory, setShowRequestsHistory] = useState(false);
   const [actionToast, setActionToast] = useState(null);
+  const [joinRoommateModal, setJoinRoommateModal] = useState(null);
+  const [joinRoommateNote, setJoinRoommateNote] = useState('');
+  const [submittingJoinRoommate, setSubmittingJoinRoommate] = useState(false);
+
+  const handleSubmitJoinRoommate = async (e) => {
+    e.preventDefault();
+    if (!joinRoommateModal || submittingJoinRoommate) return;
+    if (!currentTenant?.id) {
+      setReservationError('Không tìm thấy hồ sơ khách thuê của bạn. Vui lòng liên hệ quản lý.');
+      return;
+    }
+    setSubmittingJoinRoommate(true);
+    setReservationError('');
+    try {
+      await submitRoomRequest({
+        type: 'ROOMMATE',
+        tenantId: currentTenant.id,
+        targetRoomId: joinRoommateModal.id,
+        note: joinRoommateNote.trim() || 'Em muốn xin vào ở ghép cùng phòng ạ!'
+      });
+      setActionToast(`Đã gửi yêu cầu xin ở ghép Phòng ${joinRoommateModal.number}! Tất cả thành viên trong phòng cần biểu quyết tán thành trước khi gửi chủ trọ duyệt.`);
+      setJoinRoommateModal(null);
+      setJoinRoommateNote('');
+    } catch (error) {
+      setReservationError(error.message || 'Không thể gửi yêu cầu xin ở ghép.');
+    } finally {
+      setSubmittingJoinRoommate(false);
+    }
+  };
+
+  const openDepositPayment = useCallback((hold) => {
+    if (!hold) return;
+    const roomObj = rooms.find(r => String(r.id) === String(hold.targetRoomId));
+    const roomLabel = hold.roomNumber || roomObj?.number || hold.targetRoom || hold.targetRoomId;
+    const { remaining } = depositProgress(hold);
+    if (remaining <= 0) return;
+    setSelectedHold(null);
+    setPayingDeposit({
+      id: hold.id,
+      isDeposit: true,
+      type: 'DEPOSIT',
+      code: `DATCOC${hold.id}`,
+      room: `Phòng ${roomLabel}`,
+      tenant: currentTenant?.fullName || 'Khách thuê',
+      total: remaining,
+    });
+  }, [rooms, currentTenant]);
+
+  useEffect(() => {
+    const approvedIds = new Set(
+      activeHolds
+        .filter(h => Boolean(h.depositApproved) && depositProgress(h).remaining > 0)
+        .map(h => h.id)
+    );
+    if (searchParams.get('payDeposit') === '1') {
+      const target = activeHolds.find(h => Boolean(h.depositApproved) && depositProgress(h).remaining > 0)
+        || activeHolds.find(h => depositProgress(h).remaining > 0);
+      if (target && Boolean(target.depositApproved) && !autoOpenedDepositIdsRef.current.has(target.id)) {
+        autoOpenedDepositIdsRef.current.add(target.id);
+        openDepositPayment(target);
+      }
+      const next = new URLSearchParams(searchParams);
+      next.delete('payDeposit');
+      setSearchParams(next, { replace: true });
+    } else if (prevApprovedIdsRef.current !== null) {
+      for (const hold of activeHolds) {
+        if (approvedIds.has(hold.id) && !prevApprovedIdsRef.current.has(hold.id) && !autoOpenedDepositIdsRef.current.has(hold.id)) {
+          autoOpenedDepositIdsRef.current.add(hold.id);
+          openDepositPayment(hold);
+          break;
+        }
+      }
+    }
+    prevApprovedIdsRef.current = approvedIds;
+  }, [activeHolds, searchParams, setSearchParams, openDepositPayment]);
 
 
   const { visibleHouses: visibleHousesForUser, visibleRooms } = useMemo(
@@ -171,12 +259,12 @@ function TenantRoomMarketplace({ currentTenant }) {
     try {
       const result = await submitRoomRequest({
         type: 'RENT', tenantId: currentTenant.id, targetRoomId: room.id, durationMonths: 12,
-        note: 'Đặt cọc giữ phòng. Khoản nộp trước 1.000.000 đ tính vào tổng cọc một tháng tiền thuê; chờ quản lý xác nhận tiền thực nhận.'
+        note: 'Yêu cầu đặt cọc thuê phòng (1 tháng tiền phòng). Chờ chủ trọ xác nhận cho phép thanh toán trực tuyến.'
       });
       const hold = result.data || result;
       newlyHeldRooms.current.set(room.id, { ...hold, roomNumber: room.number });
       setSelectedHold({ ...hold, roomNumber: room.number });
-      setActionToast('Đã giữ phòng. Vui lòng liên hệ quản lý cơ sở để nộp cọc và xác nhận tiền thực nhận.');
+      setActionToast('Đã gửi yêu cầu đặt cọc đến chủ trọ! Vui lòng chờ chủ trọ xác nhận để mở cổng thanh toán 1 tháng tiền phòng.');
     } catch (error) {
       setSelectedHold(null);
       setActionToast(null);
@@ -229,7 +317,32 @@ function TenantRoomMarketplace({ currentTenant }) {
       )}
 
       {reservationError && <p role="alert" className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">{reservationError}</p>}
-      {activeHolds.map(hold => <div key={hold.id} className="bento-card p-4 border border-amber-200 bg-white"><HoldDepositDetails request={hold} /></div>)}
+      {activeHolds.map(hold => <div key={hold.id} className="bento-card p-4 border border-amber-200 bg-white"><HoldDepositDetails request={hold} isOwnerTenant={true} onPayDeposit={openDepositPayment} /></div>)}
+      {activeRoommateRequests.map(req => {
+        const roomObj = rooms.find(r => String(r.id) === String(req.targetRoomId));
+        const roomLabel = req.roomNumber || roomObj?.number || req.targetRoom || req.targetRoomId;
+        const houseLabel = roomObj?.house || roomObj?.houseCode || '';
+        const isRoommatesApproved = req.status === 'ROOMMATES_APPROVED' || req.status === 'PENDING';
+        const approvedVotes = req.approvedVotes ?? (req.roommateVotes || []).filter(v => v.approved).length;
+        const requiredVotes = req.requiredVotes;
+        return (
+          <div key={`rm-${req.id}`} className="bento-card p-4 border border-indigo-200 bg-indigo-50/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="space-y-1">
+              <div className="font-bold text-slate-900 flex items-center gap-2 flex-wrap">
+                <span>🤝 Đơn xin ở ghép Phòng {roomLabel}{houseLabel ? ` (${houseLabel})` : ''}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${isRoommatesApproved ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-amber-100 text-amber-800 border border-amber-200'}`}>
+                  {requestStatusLabel(req.status)}
+                </span>
+              </div>
+              <p className="text-slate-600">
+                {isRoommatesApproved
+                  ? 'Tất cả thành viên trong phòng đã tán thành! Đơn của bạn đã được gửi đến chủ trọ để phê duyệt cuối cùng.'
+                  : `Đang chờ các thành viên đang ở trong phòng biểu quyết đồng ý${requiredVotes ? ` (${approvedVotes}/${requiredVotes} đã đồng ý)` : ''}.`}
+              </p>
+            </div>
+          </div>
+        );
+      })}
 
       {/* Breadcrumb Navigation */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-xs">
@@ -486,7 +599,7 @@ function TenantRoomMarketplace({ currentTenant }) {
           {/* Filter Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-white p-3 rounded-2xl border border-slate-200/80 shadow-xs">
             <div className="flex items-center gap-2 flex-wrap">
-              {['ALL', 'AVAILABLE', 'HOLDING', 'MAINTENANCE', 'LOCKED'].map((st) => (
+              {['ALL', 'AVAILABLE', 'OCCUPIED', 'HOLDING', 'MAINTENANCE', 'LOCKED'].map((st) => (
                 <button
                   key={st}
                   onClick={() => setFilterStatus(st)}
@@ -531,6 +644,21 @@ function TenantRoomMarketplace({ currentTenant }) {
               </div>
             ) : (
               filteredRooms.map((room) => {
+                const myHold = ownRequests.find(req =>
+                  isRentalRequest(req)
+                  && (String(req.targetRoomId) === String(room.id) || (room.holdRequestId != null && String(req.id) === String(room.holdRequestId)))
+                  && ['HOLDING', 'PENDING'].includes(req.status)
+                );
+                const isMyHold = Boolean(myHold);
+                const isHoldApproved = Boolean(myHold && (myHold.depositApproved || Number(myHold.paidDepositAmount || 0) > 0));
+                const maxOcc = room.maxOccupants || 2;
+                const curOcc = room.occupants || 0;
+                const canJoinRoommate = room.status === 'OCCUPIED' && curOcc < maxOcc;
+                const myRoommateReq = ownRequests.find(req =>
+                  req.type === 'ROOMMATE'
+                  && String(req.targetRoomId) === String(room.id)
+                  && ['WAITING_ROOMMATES', 'ROOMMATES_APPROVED', 'PENDING'].includes(req.status)
+                );
                 return (
                   <div
                     key={room.id}
@@ -554,7 +682,7 @@ function TenantRoomMarketplace({ currentTenant }) {
                             </span>
                           ) : room.status === 'HOLDING' ? (
                             <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-amber-500/95 text-white backdrop-blur-md shadow-md">
-                              Đặt cọc
+                              {isMyHold ? 'Bạn đang đặt cọc' : 'Đang có người đặt cọc'}
                             </span>
                           ) : (
                             <span className="px-2.5 py-1 text-[11px] font-bold rounded-full bg-slate-900/80 text-white backdrop-blur-md shadow-md">
@@ -591,6 +719,24 @@ function TenantRoomMarketplace({ currentTenant }) {
                         </div>
                       </div>
 
+                      <div className="mt-2 flex items-center justify-between text-[11px] font-semibold">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${
+                          curOcc >= maxOcc
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : curOcc > 0
+                              ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}>
+                          <Users className="w-3 h-3" />
+                          <span>Hiện tại: {curOcc}/{maxOcc} người</span>
+                        </span>
+                        {canJoinRoommate && (
+                          <span className="text-emerald-700 font-bold text-[10px]">
+                            Còn {maxOcc - curOcc} chỗ ghép
+                          </span>
+                        )}
+                      </div>
+
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {(room.amenities || []).slice(0, 4).map((a, i) => (
                           <span
@@ -619,8 +765,54 @@ function TenantRoomMarketplace({ currentTenant }) {
                           onClick={() => handleDepositClick(room)}
                           className="text-xs text-white font-bold px-3 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 rounded-xl shadow-xs transition-all flex-1 text-center btn-press cursor-pointer"
                         >
-                          {reservingRoomId === room.id ? 'Đang giữ phòng…' : 'Đặt cọc 1tr'}
+                          {reservingRoomId === room.id ? 'Đang gửi yêu cầu…' : 'Đặt cọc'}
                         </button>
+                      )}
+                      {room.status === 'HOLDING' && (
+                        isHoldApproved ? (
+                          <button
+                            type="button"
+                            onClick={() => openDepositPayment(myHold)}
+                            className="text-xs text-white font-bold px-3 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-xs transition-all flex-1 text-center btn-press cursor-pointer"
+                          >
+                            Thanh toán cọc
+                          </button>
+                        ) : isMyHold ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedHold(myHold)}
+                            className="text-xs text-amber-800 font-bold px-3 py-2 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-xl transition-all flex-1 text-center cursor-pointer"
+                          >
+                            Bạn đang đặt cọc
+                          </button>
+                        ) : (
+                          <span className="text-xs text-amber-800 font-bold px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl flex-1 text-center">
+                            Đang có người đặt cọc
+                          </span>
+                        )
+                      )}
+                      {room.status === 'OCCUPIED' && (
+                        myRoommateReq ? (
+                          <span className="text-[11px] text-indigo-800 font-bold px-2.5 py-2 bg-indigo-50 border border-indigo-200 rounded-xl flex-1 text-center">
+                            {myRoommateReq.status === 'WAITING_ROOMMATES' ? 'Chờ phòng biểu quyết' : 'Chờ chủ trọ duyệt'}
+                          </span>
+                        ) : canJoinRoommate ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setJoinRoommateNote('Em muốn xin vào ở ghép cùng phòng ạ!');
+                              setJoinRoommateModal(room);
+                            }}
+                            className="text-xs text-white font-bold px-3 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-xs transition-all flex-1 text-center btn-press cursor-pointer flex items-center justify-center gap-1"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            <span>Xin ở ghép</span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-500 font-bold px-2.5 py-2 bg-slate-100 border border-slate-200 rounded-xl flex-1 text-center">
+                            Đã đủ {curOcc}/{maxOcc} người
+                          </span>
+                        )
                       )}
                     </div>
                   </div>
@@ -667,8 +859,8 @@ function TenantRoomMarketplace({ currentTenant }) {
                 <span className="font-bold ml-1">{selectedRoomDetails.area} m²</span>
               </div>
               <div>
-                <span className="text-slate-500">Sức chứa:</span>
-                <span className="font-bold ml-1">{selectedRoomDetails.maxOccupants || 2} người</span>
+                <span className="text-slate-500">Số người hiện tại:</span>
+                <span className="font-bold ml-1">{selectedRoomDetails.occupants || 0} / {selectedRoomDetails.maxOccupants || 2} người</span>
               </div>
               <div>
                 <span className="text-slate-500">Vị trí:</span>
@@ -677,7 +869,11 @@ function TenantRoomMarketplace({ currentTenant }) {
               <div>
                 <span className="text-slate-500">Trạng thái:</span>
                 <span className="font-bold ml-1 text-emerald-600">
-                  {roomStatusLabel(selectedRoomDetails.status)}
+                  {selectedRoomDetails.status === 'HOLDING'
+                    ? (ownRequests.some(req => isRentalRequest(req) && String(req.targetRoomId) === String(selectedRoomDetails.id) && ['HOLDING', 'PENDING'].includes(req.status))
+                        ? 'Bạn đang đặt cọc'
+                        : 'Đang có người đặt cọc')
+                    : roomStatusLabel(selectedRoomDetails.status)}
                 </span>
               </div>
             </div>
@@ -712,7 +908,22 @@ function TenantRoomMarketplace({ currentTenant }) {
                   }}
                   className="px-5 py-2 font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl shadow-md cursor-pointer"
                 >
-                  Đặt Cọc Giữ Chỗ (1 Triệu)
+                  Đặt cọc
+                </button>
+              )}
+              {selectedRoomDetails.status === 'OCCUPIED' && (selectedRoomDetails.occupants || 0) < (selectedRoomDetails.maxOccupants || 2) && !ownRequests.some(req => req.type === 'ROOMMATE' && String(req.targetRoomId) === String(selectedRoomDetails.id) && ['WAITING_ROOMMATES', 'ROOMMATES_APPROVED', 'PENDING'].includes(req.status)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const r = selectedRoomDetails;
+                    setSelectedRoomDetails(null);
+                    setJoinRoommateNote('Em muốn xin vào ở ghép cùng phòng ạ!');
+                    setJoinRoommateModal(r);
+                  }}
+                  className="px-5 py-2 font-bold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl shadow-md cursor-pointer inline-flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Xin ở ghép</span>
                 </button>
               )}
             </div>
@@ -723,9 +934,61 @@ function TenantRoomMarketplace({ currentTenant }) {
       {selectedHold && <Modal isOpen={!!selectedHold} onClose={() => setSelectedHold(null)} maxWidth="max-w-lg">
         <div className="space-y-4">
           <div className="flex justify-between items-center"><h3 className="font-bold text-slate-900">Thông tin đặt cọc</h3><button aria-label="Đóng" onClick={() => setSelectedHold(null)}><X className="w-4 h-4" /></button></div>
-          <HoldDepositDetails request={ownRequests.find(req => req.id === selectedHold.id) || selectedHold} />
+          <HoldDepositDetails request={ownRequests.find(req => req.id === selectedHold.id) || selectedHold} isOwnerTenant={true} onPayDeposit={openDepositPayment} />
         </div>
       </Modal>}
+
+      {joinRoommateModal && (
+        <Modal isOpen={!!joinRoommateModal} onClose={() => setJoinRoommateModal(null)} maxWidth="max-w-md">
+          <form onSubmit={handleSubmitJoinRoommate} className="space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-emerald-600" />
+                <span>Xin vào ở ghép Phòng {joinRoommateModal.number}</span>
+              </h3>
+              <button type="button" aria-label="Đóng" onClick={() => setJoinRoommateModal(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1 text-slate-700">
+              <div>Cơ sở: <strong>{joinRoommateModal.house || joinRoommateModal.houseCode}</strong></div>
+              <div>Số người hiện tại: <strong>{joinRoommateModal.occupants || 0}/{joinRoommateModal.maxOccupants || 2} người</strong></div>
+            </div>
+            <p className="text-slate-600 leading-relaxed">
+              Yêu cầu sẽ được gửi đến <strong>tất cả thành viên đang ở trong phòng</strong>. Khi 100% thành viên biểu quyết tán thành, đơn sẽ tự động chuyển cho <strong>chủ trọ duyệt</strong>.
+            </p>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1.5">Lời nhắn gửi các bạn cùng phòng</label>
+              <textarea
+                rows={3}
+                value={joinRoommateNote}
+                onChange={(e) => setJoinRoommateNote(e.target.value)}
+                placeholder="Giới thiệu ngắn gọn về bạn, thói quen sinh hoạt..."
+                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setJoinRoommateModal(null)} className="px-4 py-2 font-bold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer">
+                Hủy
+              </button>
+              <button type="submit" disabled={submittingJoinRoommate} className="px-5 py-2 font-bold bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl shadow-md cursor-pointer disabled:opacity-60">
+                {submittingJoinRoommate ? 'Đang gửi…' : 'Gửi yêu cầu xin ở ghép'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      <PaymentModal
+        isOpen={!!payingDeposit}
+        onClose={() => setPayingDeposit(null)}
+        onSuccess={async () => {
+          await refreshData();
+          setPayingDeposit(null);
+          navigate('/');
+        }}
+        invoice={payingDeposit || undefined}
+      />
 
       {/* Requests History Modal */}
       {showRequestsHistory && (
@@ -751,7 +1014,7 @@ function TenantRoomMarketplace({ currentTenant }) {
                         {requestStatusLabel(req.status)}
                       </span>
                     </div>
-                    {isRentalRequest(req) ? <HoldDepositDetails request={req} /> : <div className="text-slate-500">Phòng: {req.roomNumber || req.targetRoom}</div>}
+                    {isRentalRequest(req) ? <HoldDepositDetails request={req} isOwnerTenant={true} onPayDeposit={openDepositPayment} /> : <div className="text-slate-500">Phòng: {req.roomNumber || req.targetRoom}</div>}
                   </div>
                 ))
               )}

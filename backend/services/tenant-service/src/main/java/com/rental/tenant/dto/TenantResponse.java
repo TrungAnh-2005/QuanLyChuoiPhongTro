@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class TenantResponse {
     private Long id;
+    private Long userId;
     private String fullName;
     private String identityCard;
     private LocalDate birthDate;
@@ -26,5 +28,6 @@ public class TenantResponse {
     private String address;
     private LocalDate startDate;
     private TenantStatus status;
+    private List<TenantDocumentDto> documents;
     private LocalDateTime createdAt;
 }
