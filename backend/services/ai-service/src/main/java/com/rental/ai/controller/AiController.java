@@ -2,6 +2,7 @@ package com.rental.ai.controller;
 
 import com.rental.ai.dto.IdCardOcrResponse;
 import com.rental.ai.dto.MeterOcrResponse;
+import com.rental.ai.dto.MeterPairValidationResponse;
 import com.rental.ai.service.AiVisionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,6 +38,15 @@ public class AiController {
     ) {
         MeterOcrResponse response = aiVisionService.extractMeterReading(image, meterType);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping(value = "/ocr/meters/validate", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Đối soát và OCR cặp ảnh công tơ điện & đồng hồ nước", description = "Phân loại đúng vị trí công tơ điện/nước bằng AI Vision và trích xuất chỉ số thực tế")
+    public ResponseEntity<MeterPairValidationResponse> validateAndExtractMeterPair(
+            @RequestPart("elecImage") MultipartFile elecImage,
+            @RequestPart("waterImage") MultipartFile waterImage
+    ) {
+        return ResponseEntity.ok(aiVisionService.validateAndExtractMeterPair(elecImage, waterImage));
     }
 }
 

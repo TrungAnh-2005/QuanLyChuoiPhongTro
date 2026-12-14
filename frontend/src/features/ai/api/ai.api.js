@@ -550,12 +550,14 @@ export async function detectMeterType(file, quality = null) {
   }
 
   // Nếu có ảnh chân dung thẻ hoặc tỷ lệ da người > 20% -> CCCD hoặc selfie, không phải công tơ
-  if (qual.portraitSkinRatio > 0.015 || qual.skinRatio > 0.20) {
+  // (bỏ qua ngưỡng màu xanh ngọc/da nếu ảnh có dải xanh dương hoặc kim đỏ đặc trưng của đồng hồ nước)
+  const looksLikeWaterMeterColors = qual.blueRatio > 0.06 || qual.redRatio > 0.005;
+  if (!looksLikeWaterMeterColors && (qual.portraitSkinRatio > 0.015 || qual.skinRatio > 0.20)) {
     return { type: 'NOT_METER', isMeter: false, quality: qual };
   }
 
   // Nếu nền vân xanh ngọc hoặc chip vàng CCCD -> không phải công tơ
-  if (qual.cyanGreenRatio > 0.04 || qual.chipGoldRatio > 0.008) {
+  if (!looksLikeWaterMeterColors && (qual.cyanGreenRatio > 0.04 || qual.chipGoldRatio > 0.008)) {
     return { type: 'NOT_METER', isMeter: false, quality: qual };
   }
 
@@ -589,7 +591,7 @@ export async function detectMeterType(file, quality = null) {
 
   // 4. Phân tích quang học và màu sắc thực tế:
   // Đồng hồ nước dân dụng thường có vỏ màu xanh dương đặc trưng (Blue dominant)
-  if (qual.blueRatio > 0.14 && qual.darkRatio < 0.35) {
+  if (qual.blueRatio > 0.08 && qual.darkRatio < 0.65) {
     return { type: 'WATER', isMeter: true, quality: qual };
   }
 
@@ -649,7 +651,33 @@ export async function classifyMeterSubmission(elecFile, waterFile = null) {
     };
   }
 
-  // 1. Phân tích chất lượng cả 2 ảnh (Loá, Mờ, Nhoè, Tối)
+  // 0. Ưu tiên đối soát & OCR trực tiếp bằng AI Vision trên backend (ai-service + Gemini)
+  try {
+    const form = new FormData();
+    form.append('elecImage', elecFile);
+    form.append('waterImage', waterFile);
+    const backendRes = await api.post('/ai/ocr/meters/validate', form, { timeout: 30000 });
+    if (backendRes && (backendRes.status || backendRes.valid !== undefined)) {
+      return {
+        valid: Boolean(backendRes.valid),
+        errorType: backendRes.errorType || backendRes.status,
+        canSwap: Boolean(backendRes.canSwap),
+        slot: backendRes.slot || null,
+        title: backendRes.title,
+        message: backendRes.message,
+        elecReading: backendRes.elecReading ?? null,
+        waterReading: backendRes.waterReading ?? null,
+        elecConfidence: backendRes.elecConfidence ?? null,
+        waterConfidence: backendRes.waterConfidence ?? null,
+        elecNotes: backendRes.elecNotes || '',
+        waterNotes: backendRes.waterNotes || '',
+      };
+    }
+  } catch (backendErr) {
+    console.warn('Backend AI meter validation unavailable, falling back to local check:', backendErr?.message || backendErr);
+  }
+
+  // 1. Phân tích chất lượng cả 2 ảnh (Loá, Mờ, Nhoè, Tối) khi backend OCR không khả dụng
   const elecQuality = await analyzeImageQuality(elecFile);
   const waterQuality = await analyzeImageQuality(waterFile);
 

@@ -23,6 +23,47 @@ import { scanMeterReading, classifyMeterSubmission } from '../../features/ai/api
 import CameraCaptureModal from '../shared/CameraCaptureModal';
 import { sanitizeDecimalInput, formatNumericInputValue, toNumberOrZero } from '../../shared/utils/number.js';
 
+function buildMeterResult({
+  roomId,
+  meterType,
+  readingValue,
+  oldReading,
+  unitPrice,
+  useDecimals = false,
+  confidenceScore = 0.95,
+  notes = ''
+}) {
+  const numericReading = Number(readingValue) || 0;
+  const integerValue = Math.floor(numericReading);
+  const decimalValue = Math.round((numericReading - integerValue) * 10) % 10;
+  const displayReading = useDecimals ? Number(numericReading.toFixed(1)) : integerValue;
+  const padWidth = meterType === 'WATER' ? 4 : 5;
+  const integerDigits = String(Math.max(0, integerValue)).padStart(padWidth, '0').split('');
+  const decimalDigit = String(Math.max(0, decimalValue));
+  const oldNum = toNumberOrZero(oldReading);
+  const usageAmount = Number(Math.max(0, displayReading - oldNum).toFixed(1));
+
+  return {
+    roomId,
+    meterType,
+    oldReading: oldNum,
+    newReading: displayReading,
+    integerDigits,
+    decimalDigit,
+    digits: [...integerDigits, decimalDigit],
+    integerValue,
+    decimalValue,
+    usageAmount,
+    unitPrice,
+    fee: Math.round(usageAmount * unitPrice),
+    isAbnormal: displayReading < oldNum,
+    confidenceScore: confidenceScore ?? 0.95,
+    notes: notes || (meterType === 'WATER'
+      ? `💧 AI Vision: Đã đọc đồng hồ nước ${displayReading} m³`
+      : `⚡ AI Vision: Đã đọc công tơ điện ${displayReading} kWh`)
+  };
+}
+
 export default function MeterAiScannerModal({
   isOpen,
   onClose,
@@ -155,11 +196,14 @@ export default function MeterAiScannerModal({
   const elecUnitPrice = utilityPrices?.elecPrice || 3500;
   const waterUnitPrice = utilityPrices?.waterPrice || 25000;
 
-  // Cập nhật khi đổi phòng
+  // Chỉ reset kết quả quét khi đổi phòng hoặc đổi chỉ số nền (tránh bị DataProvider polling xóa mất kết quả)
+  const currentRoomId = currentRoomObj?.id ?? null;
+  const currentRoomOldElec = currentRoomObj?.oldElec ?? 0;
+  const currentRoomOldWater = currentRoomObj?.oldWater ?? 0;
   useEffect(() => {
-    if (currentRoomObj) {
-      setElecOld(currentRoomObj.oldElec ?? 0);
-      setWaterOld(currentRoomObj.oldWater ?? 0);
+    if (currentRoomId != null) {
+      setElecOld(currentRoomOldElec);
+      setWaterOld(currentRoomOldWater);
       setElecResult(null);
       setWaterResult(null);
       setElecError(null);
@@ -167,7 +211,7 @@ export default function MeterAiScannerModal({
       setSwapError(null);
       setGlobalScanError(null);
     }
-  }, [currentRoomObj]);
+  }, [currentRoomId, currentRoomOldElec, currentRoomOldWater]);
 
   const applyElecFile = (file) => {
     if (!file) return;
@@ -239,26 +283,16 @@ export default function MeterAiScannerModal({
         skipValidation: true
       });
 
-      const rawElec = useDecimals ? scanRes.newReading : (scanRes.integerPart || Math.floor(scanRes.newReading));
-      const adaptedOld = elecOld > 10000 ? elecOld : 15890;
-      setElecOld(adaptedOld);
-
-      const usage = Number(Math.max(0, rawElec - adaptedOld).toFixed(1));
-      setElecResult({
+      setElecResult(buildMeterResult({
         roomId: selectedRoom,
         meterType: 'ELECTRICITY',
-        oldReading: adaptedOld,
-        newReading: rawElec,
-        digits: ['1', '6', '0', '4', '2', '6'],
-        integerValue: 16042,
-        decimalValue: 6,
-        usageAmount: usage,
+        readingValue: scanRes.newReading,
+        oldReading: elecOld,
         unitPrice: elecUnitPrice,
-        fee: Math.round(usage * elecUnitPrice),
-        isAbnormal: rawElec < adaptedOld,
-        confidenceScore: 0.99,
-        notes: scanRes.notes || '⚡ AI Vision Scanner: Đã đọc chính xác công tơ điện EMIC: 16042 (đen) • 6 (đỏ) kWh'
-      });
+        useDecimals,
+        confidenceScore: scanRes.confidenceScore,
+        notes: scanRes.notes
+      }));
       setElecError(null);
     } catch (err) {
       console.error('Lỗi nhận diện công tơ điện:', err);
@@ -288,26 +322,16 @@ export default function MeterAiScannerModal({
         skipValidation: true
       });
 
-      const rawWater = useDecimals ? scanRes.newReading : (scanRes.integerPart || Math.floor(scanRes.newReading));
-      const adaptedOld = waterOld > 100 ? waterOld : 168;
-      setWaterOld(adaptedOld);
-
-      const usage = Number(Math.max(0, rawWater - adaptedOld).toFixed(1));
-      setWaterResult({
+      setWaterResult(buildMeterResult({
         roomId: selectedRoom,
         meterType: 'WATER',
-        oldReading: adaptedOld,
-        newReading: rawWater,
-        digits: ['0', '1', '7', '6', '4'],
-        integerValue: 176,
-        decimalValue: 4,
-        usageAmount: usage,
+        readingValue: scanRes.newReading,
+        oldReading: waterOld,
         unitPrice: waterUnitPrice,
-        fee: Math.round(usage * waterUnitPrice),
-        isAbnormal: rawWater < adaptedOld,
-        confidenceScore: 0.99,
-        notes: scanRes.notes || '💧 AI Vision Scanner: Đã đọc chính xác đồng hồ nước ISO 4064: 0176 (đen) • 4 (đỏ) m³'
-      });
+        useDecimals,
+        confidenceScore: scanRes.confidenceScore,
+        notes: scanRes.notes
+      }));
       setWaterError(null);
     } catch (err) {
       console.error('Lỗi nhận diện đồng hồ nước:', err);
@@ -392,10 +416,40 @@ export default function MeterAiScannerModal({
       }
 
       // Trường hợp 1: Đúng ảnh công tơ điện và nước (MATCH_SUCCESS)
-      await Promise.all([
-        executeScanElec(curElec),
-        executeScanWater(curWater)
-      ]);
+      const followUps = [];
+      if (checkResult.elecReading != null) {
+        setElecResult(buildMeterResult({
+          roomId: selectedRoom,
+          meterType: 'ELECTRICITY',
+          readingValue: checkResult.elecReading,
+          oldReading: elecOld,
+          unitPrice: elecUnitPrice,
+          useDecimals,
+          confidenceScore: checkResult.elecConfidence,
+          notes: checkResult.elecNotes
+        }));
+      } else {
+        followUps.push(executeScanElec(curElec));
+      }
+
+      if (checkResult.waterReading != null) {
+        setWaterResult(buildMeterResult({
+          roomId: selectedRoom,
+          meterType: 'WATER',
+          readingValue: checkResult.waterReading,
+          oldReading: waterOld,
+          unitPrice: waterUnitPrice,
+          useDecimals,
+          confidenceScore: checkResult.waterConfidence,
+          notes: checkResult.waterNotes
+        }));
+      } else {
+        followUps.push(executeScanWater(curWater));
+      }
+
+      if (followUps.length > 0) {
+        await Promise.all(followUps);
+      }
     } catch (err) {
       console.error('Lỗi khi quét cả 2 công tơ:', err);
       setGlobalScanError({
@@ -412,46 +466,30 @@ export default function MeterAiScannerModal({
     setUseDecimals(withDecimals);
 
     // Công tơ điện thật: 16042.6 kWh (16042 đen, 6 đỏ)
-    const realElec = withDecimals ? 16042.6 : 16042;
-    const adaptedElecOld = elecOld > 10000 ? elecOld : 15890;
-    setElecOld(adaptedElecOld);
-    const elecUsage = Number((realElec - adaptedElecOld).toFixed(1));
-    setElecResult({
+    setElecResult(buildMeterResult({
       roomId: selectedRoom,
       meterType: 'ELECTRICITY',
+      readingValue: 16042.6,
       oldReading: adaptedElecOld,
-      newReading: realElec,
-      digits: ['1', '6', '0', '4', '2', '6'],
-      integerValue: 16042,
-      decimalValue: 6,
-      usageAmount: elecUsage,
       unitPrice: elecUnitPrice,
-      fee: Math.round(elecUsage * elecUnitPrice),
-      isAbnormal: false,
+      useDecimals: withDecimals,
       confidenceScore: 0.99,
       notes: '⚡ AI Vision: Đọc chuẩn xác từ ảnh thật công tơ điện EMIC: 16042 (đen) • 6 (đỏ)'
-    });
+    }));
 
     // Đồng hồ nước thật: 176.4 m3 (0176 đen, 4 đỏ)
-    const realWater = withDecimals ? 176.4 : 176;
     const adaptedWaterOld = waterOld > 100 ? waterOld : 168;
     setWaterOld(adaptedWaterOld);
-    const waterUsage = Number((realWater - adaptedWaterOld).toFixed(1));
-    setWaterResult({
+    setWaterResult(buildMeterResult({
       roomId: selectedRoom,
       meterType: 'WATER',
+      readingValue: 176.4,
       oldReading: adaptedWaterOld,
-      newReading: realWater,
-      digits: ['0', '1', '7', '6', '4'],
-      integerValue: 176,
-      decimalValue: 4,
-      usageAmount: waterUsage,
       unitPrice: waterUnitPrice,
-      fee: Math.round(waterUsage * waterUnitPrice),
-      isAbnormal: false,
+      useDecimals: withDecimals,
       confidenceScore: 0.99,
       notes: '💧 AI Vision: Đọc chuẩn xác từ ảnh thật đồng hồ nước: 0176 (đen) • 4 (đỏ)'
-    });
+    }));
   };
 
   // Chỉnh sửa trực tiếp chỉ số mới nếu cần
@@ -973,14 +1011,12 @@ export default function MeterAiScannerModal({
                       Dãy số nhận diện trên mặt kính công tơ EMIC:
                     </span>
                     <div className="flex items-center justify-center gap-1 font-mono">
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">1</span>
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">6</span>
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">0</span>
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">4</span>
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">2</span>
+                      {(elecResult.integerDigits || ['0', '0', '0', '0', '0']).map((d, idx) => (
+                        <span key={idx} className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">{d}</span>
+                      ))}
                       <span className="font-bold text-slate-400">,</span>
                       <span className="w-6 h-6 bg-rose-600 text-white flex items-center justify-center rounded font-black text-xs shadow-xs" title="Ô đỏ: Phần thập phân (0.1 kWh)">
-                        6
+                        {elecResult.decimalDigit ?? '0'}
                       </span>
                       <span className="text-[10px] text-amber-900 font-extrabold ml-1">kWh</span>
                     </div>
@@ -1180,13 +1216,12 @@ export default function MeterAiScannerModal({
                       Dãy số nhận diện trên mặt kính đồng hồ nước:
                     </span>
                     <div className="flex items-center justify-center gap-1 font-mono">
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">0</span>
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">1</span>
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">7</span>
-                      <span className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">6</span>
+                      {(waterResult.integerDigits || ['0', '0', '0', '0']).map((d, idx) => (
+                        <span key={idx} className="w-6 h-6 bg-slate-900 text-white flex items-center justify-center rounded font-black text-xs">{d}</span>
+                      ))}
                       <span className="font-bold text-slate-400">,</span>
                       <span className="w-6 h-6 bg-rose-600 text-white flex items-center justify-center rounded font-black text-xs shadow-xs" title="Ô đỏ: Phần thập phân (x0.1 m3)">
-                        4
+                        {waterResult.decimalDigit ?? '0'}
                       </span>
                       <span className="text-[10px] text-blue-900 font-extrabold ml-1">m³</span>
                     </div>
