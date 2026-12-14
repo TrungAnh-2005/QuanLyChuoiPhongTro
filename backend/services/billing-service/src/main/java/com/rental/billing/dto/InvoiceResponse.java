@@ -34,6 +34,11 @@ public class InvoiceResponse {
     private BigDecimal totalAmount;
     private InvoiceStatus status;
     private LocalDate dueDate;
+    private Long paidByUserId;
+    private String paidByName;
+    private String paymentMethod;
+    private String transactionCode;
+    private LocalDateTime paidAt;
     private List<InvoiceItemDto> items;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

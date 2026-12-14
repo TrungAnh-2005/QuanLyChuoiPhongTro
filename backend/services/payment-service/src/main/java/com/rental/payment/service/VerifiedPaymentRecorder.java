@@ -15,12 +15,17 @@ public class VerifiedPaymentRecorder {
     }
 
     public synchronized void record(Long invoiceId, BigDecimal amount, String transactionCode, PaymentMethod method, String invoiceType) {
+        record(invoiceId, amount, transactionCode, method, invoiceType, null);
+    }
+
+    public synchronized void record(Long invoiceId, BigDecimal amount, String transactionCode, PaymentMethod method, String invoiceType, String payerName) {
         if (repository.findByTransactionCode(transactionCode).isPresent()) return;
         payments.createPayment(CreatePaymentRequest.builder()
                 .invoiceId(invoiceId)
                 .amount(amount)
                 .transactionCode(transactionCode)
                 .paymentMethod(method)
+                .payerName(payerName)
                 .invoiceType(invoiceType)
                 .build());
     }

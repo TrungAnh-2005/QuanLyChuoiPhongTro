@@ -34,10 +34,48 @@ function resolveNotificationLink(n, invoicePath, role) {
   if (n.type === 'DEPOSIT_REQUEST' || titleUpper.includes('YÊU CẦU ĐẶT CỌC') || titleUpper.includes('ĐẶT CỌC MỚI')) return '/rooms?openRequests=1';
   if (n.type === 'DEPOSIT_APPROVED' || titleUpper.includes('XÁC NHẬN CHO ĐẶT CỌC')) return '/rooms?payDeposit=1';
   if (n.type === 'DEPOSIT_PAID') return role === 'STAFF' ? '/rooms' : '/';
+  if (
+    n.type === 'CONTRACT_TRANSFER_REQUEST' ||
+    n.type === 'CONTRACT_TRANSFER_ACCEPTED' ||
+    n.type === 'CONTRACT_TRANSFER_REJECTED'
+  ) {
+    return '/';
+  }
+  if (n.type === 'CHECKOUT_VOTE' || n.type === 'CHECKOUT_REJECTED' || n.type === 'CHECKOUT_APPROVED_BY_ROOM') return '/';
+  if (n.type === 'CHECKOUT_APPROVAL' || (titleUpper.includes('TRẢ PHÒNG') && titleUpper.includes('PHÊ DUYỆT'))) {
+    return role === 'STAFF' ? '/rooms?openRequests=1' : '/';
+  }
+  if (n.type === 'MEMBER_LEFT_ROOM') return role === 'STAFF' ? '/rooms' : '/';
+  if (n.type === 'FORCE_CHECKOUT') return role === 'STAFF' ? '/rooms?openRequests=1' : '/';
   if (n.type === 'ROOMMATE_VOTE' || n.type === 'ROOMMATE_APPROVED') return '/';
   if (n.type === 'ROOMMATE_REJECTED') return '/rooms';
   if (n.type === 'ROOMMATE_APPROVAL' || titleUpper.includes('XIN Ở GHÉP')) return '/rooms?openRequests=1';
-  if (n.type === 'INVOICE') return invoicePath;
+  if (
+    n.type === 'MAINTENANCE' ||
+    n.type === 'MAINTENANCE_CREATED' ||
+    n.type === 'MAINTENANCE_IN_PROGRESS' ||
+    n.type === 'MAINTENANCE_COMPLETED' ||
+    n.type === 'MAINTENANCE_RESOLVED' ||
+    n.type === 'METER_DISPUTE' ||
+    n.type === 'METER_DISPUTE_CREATED' ||
+    n.type === 'METER_DISPUTE_RESOLVED' ||
+    n.type === 'METER_DISPUTE_REJECTED' ||
+    titleUpper.includes('KHIẾU NẠI CHỈ SỐ') ||
+    titleUpper.includes('SỬA CHỮA') ||
+    titleUpper.includes('SỰ CỐ') ||
+    titleUpper.includes('BẢO TRÌ')
+  ) {
+    return '/maintenance';
+  }
+  if (
+    n.type === 'INVOICE' ||
+    n.type === 'INVOICE_CREATED' ||
+    n.type === 'INVOICE_UPDATED' ||
+    n.type === 'INVOICE_PAID' ||
+    titleUpper.includes('HÓA ĐƠN')
+  ) {
+    return invoicePath;
+  }
   return '/';
 }
 
@@ -46,7 +84,7 @@ export default function Navbar({ onOpenMobileMenu = () => { } }) {
   const dataContext = useData() || {};
   const role = user?.role || 'ADMIN';
 
-  const invoicePath = role === 'ADMIN' ? '/admin/saas-invoices' : '/invoices';
+  const invoicePath = role === 'ADMIN' ? '/admin/saas-invoices' : role === 'STAFF' ? '/invoices/tenant' : '/invoices';
   const notifications = [...(dataContext.notifications || [])]
     .sort((a, b) => {
       const tDiff = (Date.parse(b.createdAt || b.sentAt || 0) || 0) - (Date.parse(a.createdAt || a.sentAt || 0) || 0);
@@ -216,7 +254,7 @@ export default function Navbar({ onOpenMobileMenu = () => { } }) {
                               notif.title.includes('trả phòng') ||
                               notif.title.includes('ở ghép')
                             ));
-                          if (isReqNotif) {
+                          if (isReqNotif && role !== 'TENANT') {
                             window.dispatchEvent(new CustomEvent('rental:open-requests-manager', { detail: { notif } }));
                           }
 
@@ -231,12 +269,32 @@ export default function Navbar({ onOpenMobileMenu = () => { } }) {
                             <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
                         )}
-                        {notif.type === 'MAINTENANCE' && (
+                        {(notif.type === 'METER_DISPUTE' || notif.type === 'METER_DISPUTE_CREATED') && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
+                            <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {notif.type === 'METER_DISPUTE_RESOLVED' && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                            <Zap className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {notif.type === 'METER_DISPUTE_REJECTED' && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
+                            <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {(notif.type === 'MAINTENANCE' || notif.type === 'MAINTENANCE_CREATED' || notif.type === 'MAINTENANCE_IN_PROGRESS') && (
                           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
                             <Wrench className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
                         )}
-                        {notif.type === 'INVOICE' && (
+                        {(notif.type === 'MAINTENANCE_COMPLETED' || notif.type === 'MAINTENANCE_RESOLVED') && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                            <Wrench className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {(notif.type === 'INVOICE' || notif.type === 'INVOICE_CREATED' || notif.type === 'INVOICE_UPDATED' || notif.type === 'INVOICE_PAID') && (
                           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center">
                             <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
@@ -266,17 +324,22 @@ export default function Navbar({ onOpenMobileMenu = () => { } }) {
                             <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
                         )}
-                        {(notif.type === 'HOUSE_APPROVED' || notif.type === 'DEPOSIT_APPROVED' || notif.type === 'DEPOSIT_PAID' || notif.type === 'ROOMMATE_APPROVED') && (
+                        {(notif.type === 'HOUSE_APPROVED' || notif.type === 'DEPOSIT_APPROVED' || notif.type === 'DEPOSIT_PAID' || notif.type === 'ROOMMATE_APPROVED' || notif.type === 'CONTRACT_TRANSFER_ACCEPTED' || notif.type === 'CHECKOUT_APPROVED_BY_ROOM') && (
                           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
                             <Building2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
                         )}
-                        {(notif.type === 'DEPOSIT_REQUEST' || notif.type === 'ROOMMATE_APPROVAL' || notif.type === 'ROOMMATE_VOTE') && (
+                        {(notif.type === 'DEPOSIT_REQUEST' || notif.type === 'ROOMMATE_APPROVAL' || notif.type === 'ROOMMATE_VOTE' || notif.type === 'CONTRACT_TRANSFER_REQUEST' || notif.type === 'CHECKOUT_VOTE' || notif.type === 'CHECKOUT_APPROVAL') && (
                           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
                             <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>
                         )}
-                        {notif.type === 'ROOMMATE_REJECTED' && (
+                        {notif.type === 'MEMBER_LEFT_ROOM' && (
+                          <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                            <LogOut className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                          </div>
+                        )}
+                        {(notif.type === 'ROOMMATE_REJECTED' || notif.type === 'CONTRACT_TRANSFER_REJECTED' || notif.type === 'FORCE_CHECKOUT' || notif.type === 'CHECKOUT_REJECTED') && (
                           <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center">
                             <AlertTriangle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                           </div>

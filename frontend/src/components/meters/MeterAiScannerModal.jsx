@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { scanMeterReading, classifyMeterSubmission } from '../../features/ai/api/ai.api';
 import CameraCaptureModal from '../shared/CameraCaptureModal';
+import { sanitizeDecimalInput, formatNumericInputValue, toNumberOrZero } from '../../shared/utils/number.js';
 
 export default function MeterAiScannerModal({
   isOpen,
@@ -454,66 +455,72 @@ export default function MeterAiScannerModal({
   };
 
   // Chỉnh sửa trực tiếp chỉ số mới nếu cần
-  const handleUpdateNewReading = (type, val) => {
-    const num = Number(val) || 0;
+  const handleUpdateNewReading = (type, val, preserveEmpty = false) => {
+    const sanitized = preserveEmpty && val === '' ? '' : sanitizeDecimalInput(val);
+    const num = toNumberOrZero(sanitized);
     if (type === 'ELECTRICITY') {
-      const usage = Number(Math.max(0, num - elecOld).toFixed(1));
+      const oldNum = toNumberOrZero(elecOld);
+      const usage = Number(Math.max(0, num - oldNum).toFixed(1));
       setElecResult((prev) => ({
         ...(prev || {
           roomId: selectedRoom,
           meterType: 'ELECTRICITY',
-          oldReading: elecOld,
+          oldReading: oldNum,
           confidenceScore: 0.99
         }),
-        newReading: num,
+        newReading: sanitized,
         usageAmount: usage,
         unitPrice: elecUnitPrice,
         fee: Math.round(usage * elecUnitPrice),
-        isAbnormal: num < elecOld
+        isAbnormal: num < oldNum
       }));
     } else {
-      const usage = Number(Math.max(0, num - waterOld).toFixed(1));
+      const oldNum = toNumberOrZero(waterOld);
+      const usage = Number(Math.max(0, num - oldNum).toFixed(1));
       setWaterResult((prev) => ({
         ...(prev || {
           roomId: selectedRoom,
           meterType: 'WATER',
-          oldReading: waterOld,
+          oldReading: oldNum,
           confidenceScore: 0.99
         }),
-        newReading: num,
+        newReading: sanitized,
         usageAmount: usage,
         unitPrice: waterUnitPrice,
         fee: Math.round(usage * waterUnitPrice),
-        isAbnormal: num < waterOld
+        isAbnormal: num < oldNum
       }));
     }
   };
 
   // Chỉnh sửa chỉ số cũ
-  const handleUpdateOldReading = (type, val) => {
-    const num = Number(val) || 0;
+  const handleUpdateOldReading = (type, val, preserveEmpty = false) => {
+    const sanitized = preserveEmpty && val === '' ? '' : sanitizeDecimalInput(val);
+    const num = toNumberOrZero(sanitized);
     if (type === 'ELECTRICITY') {
-      setElecOld(num);
+      setElecOld(sanitized === '' ? '' : sanitized);
       if (elecResult) {
-        const usage = Number(Math.max(0, elecResult.newReading - num).toFixed(1));
+        const newNum = toNumberOrZero(elecResult.newReading);
+        const usage = Number(Math.max(0, newNum - num).toFixed(1));
         setElecResult((prev) => ({
           ...prev,
           oldReading: num,
           usageAmount: usage,
           fee: Math.round(usage * elecUnitPrice),
-          isAbnormal: prev.newReading < num
+          isAbnormal: newNum < num
         }));
       }
     } else {
-      setWaterOld(num);
+      setWaterOld(sanitized === '' ? '' : sanitized);
       if (waterResult) {
-        const usage = Number(Math.max(0, waterResult.newReading - num).toFixed(1));
+        const newNum = toNumberOrZero(waterResult.newReading);
+        const usage = Number(Math.max(0, newNum - num).toFixed(1));
         setWaterResult((prev) => ({
           ...prev,
           oldReading: num,
           usageAmount: usage,
           fee: Math.round(usage * waterUnitPrice),
-          isAbnormal: prev.newReading < num
+          isAbnormal: newNum < num
         }));
       }
     }
@@ -532,8 +539,8 @@ export default function MeterAiScannerModal({
         room: currentRoomObj.room,
         houseCode: currentRoomObj.houseCode,
         house: currentRoomObj.house,
-        newElec: elecResult ? elecResult.newReading : undefined,
-        newWater: waterResult ? waterResult.newReading : undefined,
+        newElec: elecResult ? toNumberOrZero(elecResult.newReading) : undefined,
+        newWater: waterResult ? toNumberOrZero(waterResult.newReading) : undefined,
         elecUsage: elecResult?.usageAmount,
         waterUsage: waterResult?.usageAmount,
         elecFee: elecResult?.fee,
@@ -833,9 +840,15 @@ export default function MeterAiScannerModal({
                   <span className="text-slate-600 font-semibold">Chỉ số tháng trước (kWh):</span>
                   <div className="flex items-center gap-1">
                     <input
-                      type="number"
-                      value={elecOld}
-                      onChange={(e) => handleUpdateOldReading('ELECTRICITY', e.target.value)}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={formatNumericInputValue(elecOld)}
+                      onFocus={() => {
+                        if (String(elecOld ?? '') === '0') handleUpdateOldReading('ELECTRICITY', '', true);
+                      }}
+                      onChange={(e) => handleUpdateOldReading('ELECTRICITY', e.target.value, true)}
+                      onBlur={() => setElecOld(toNumberOrZero(elecOld))}
                       className="w-20 text-right font-mono text-slate-800 font-black text-xs bg-amber-50/50 border border-amber-300 rounded px-1.5 py-0.5"
                     />
                     <span className="text-slate-500 font-bold">kWh</span>
@@ -984,10 +997,15 @@ export default function MeterAiScannerModal({
                     <div className="p-2 bg-white rounded-lg border border-amber-300 ring-2 ring-amber-400/20">
                       <span className="text-[10px] text-amber-800 block font-bold">Số mới (kWh)</span>
                       <input
-                        type="number"
-                        step="0.1"
-                        value={elecResult.newReading}
-                        onChange={(e) => handleUpdateNewReading('ELECTRICITY', e.target.value)}
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="0"
+                        value={formatNumericInputValue(elecResult.newReading)}
+                        onFocus={() => {
+                          if (String(elecResult.newReading ?? '') === '0') handleUpdateNewReading('ELECTRICITY', '', true);
+                        }}
+                        onChange={(e) => handleUpdateNewReading('ELECTRICITY', e.target.value, true)}
+                        onBlur={() => handleUpdateNewReading('ELECTRICITY', String(toNumberOrZero(elecResult.newReading)))}
                         className="w-full text-center font-mono font-black text-amber-700 text-sm bg-amber-50/50 rounded py-0.5 border border-amber-200"
                       />
                     </div>
@@ -1029,9 +1047,15 @@ export default function MeterAiScannerModal({
                   <span className="text-slate-600 font-semibold">Chỉ số tháng trước (m³):</span>
                   <div className="flex items-center gap-1">
                     <input
-                      type="number"
-                      value={waterOld}
-                      onChange={(e) => handleUpdateOldReading('WATER', e.target.value)}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="0"
+                      value={formatNumericInputValue(waterOld)}
+                      onFocus={() => {
+                        if (String(waterOld ?? '') === '0') handleUpdateOldReading('WATER', '', true);
+                      }}
+                      onChange={(e) => handleUpdateOldReading('WATER', e.target.value, true)}
+                      onBlur={() => setWaterOld(toNumberOrZero(waterOld))}
                       className="w-16 text-right font-mono text-slate-800 font-black text-xs bg-blue-50/50 border border-blue-300 rounded px-1.5 py-0.5"
                     />
                     <span className="text-slate-500 font-bold">m³</span>
@@ -1179,10 +1203,15 @@ export default function MeterAiScannerModal({
                     <div className="p-2 bg-white rounded-lg border border-blue-300 ring-2 ring-blue-400/20">
                       <span className="text-[10px] text-blue-800 block font-bold">Số mới (m³)</span>
                       <input
-                        type="number"
-                        step="0.1"
-                        value={waterResult.newReading}
-                        onChange={(e) => handleUpdateNewReading('WATER', e.target.value)}
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="0"
+                        value={formatNumericInputValue(waterResult.newReading)}
+                        onFocus={() => {
+                          if (String(waterResult.newReading ?? '') === '0') handleUpdateNewReading('WATER', '', true);
+                        }}
+                        onChange={(e) => handleUpdateNewReading('WATER', e.target.value, true)}
+                        onBlur={() => handleUpdateNewReading('WATER', String(toNumberOrZero(waterResult.newReading)))}
                         className="w-full text-center font-mono font-black text-blue-700 text-sm bg-blue-50/50 rounded py-0.5 border border-blue-200"
                       />
                     </div>

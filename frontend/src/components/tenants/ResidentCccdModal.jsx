@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ImageOff, MapPin, Phone, ShieldCheck, X, ZoomIn } from 'lucide-react';
+import { ImageOff, MapPin, Phone, Printer, ShieldCheck, X, ZoomIn } from 'lucide-react';
 import Modal from '../shared/Modal.jsx';
+import { printResidencePdf } from '../../features/tenants/residence-export.js';
 
 export const isValidCccdPhotoUrl = (url) =>
   typeof url === 'string' && (url.startsWith('data:image') || url.startsWith('http') || url.startsWith('/'));
@@ -168,7 +169,15 @@ export default function ResidentCccdModal({ resident, onClose }) {
             heightClass="h-56"
           />
 
-          <div className="flex justify-end pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => printResidencePdf({ residents: [resident], facilityLabel: resident.house || resident.houseCode || 'Cơ sở nhà trọ' })}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold cursor-pointer inline-flex items-center gap-1.5"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Xuất PDF Tạm Trú (CT01)</span>
+            </button>
             <button
               type="button"
               onClick={() => onClose?.()}

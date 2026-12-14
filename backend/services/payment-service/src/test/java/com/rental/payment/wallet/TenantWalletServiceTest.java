@@ -81,4 +81,27 @@ class TenantWalletServiceTest {
         assertEquals(403, assertThrows(ResponseStatusException.class,
                 () -> identity.requireTenant("Bearer " + staffToken)).getStatusCode().value());
     }
+
+    @Test
+    void creditRefundCreditsBalanceIdempotently() {
+        when(repository.findByReference("REF-KN7")).thenReturn(Optional.empty());
+        when(repository.balance(51L)).thenReturn(925000L);
+        when(repository.save(any(WalletTopUp.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var first = service.creditRefund(51L, 25000L, "ref-kn7", "INV-202612-0F641D");
+        assertFalse(first.duplicate());
+        assertEquals("REF-KN7", first.reference());
+        assertEquals(25000L, first.refundedAmount());
+        assertEquals(925000L, first.balance());
+        verify(repository, times(1)).save(any(WalletTopUp.class));
+
+        var savedEntry = WalletTopUp.confirmedRefund(UUID.randomUUID(), 51L, 25000L, "REF-KN7",
+                "INV-202612-0F641D", UUID.randomUUID(), Instant.now(), "DISPUTE-REF-KN7");
+        when(repository.findByReference("REF-KN7")).thenReturn(Optional.of(savedEntry));
+
+        var second = service.creditRefund(51L, 25000L, "REF-KN7", "INV-202612-0F641D");
+        assertTrue(second.duplicate());
+        assertEquals(25000L, second.refundedAmount());
+        verify(repository, times(1)).save(any(WalletTopUp.class));
+    }
 }

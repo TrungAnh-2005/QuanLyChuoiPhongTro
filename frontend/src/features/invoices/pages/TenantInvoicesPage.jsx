@@ -16,7 +16,13 @@ import { useData } from '../../../shared/data/RentalDataContext';
 import PaymentModal from '../../../components/payments/PaymentModal';
 import TenantWallet from '../../../components/payments/TenantWallet';
 import Modal from '../../../components/shared/Modal';
-import { filterTenantInvoices, isInvoicePayable, selectTenantInvoices } from '../tenant-invoices.js';
+import {
+  filterTenantInvoices,
+  formatInvoiceDateTime,
+  formatPaymentMethodLabel,
+  isInvoicePayable,
+  selectTenantInvoices,
+} from '../tenant-invoices.js';
 
 const statusLabels = {
   PENDING_METER: 'Chờ chốt điện nước',
@@ -204,6 +210,12 @@ export default function UserInvoicesPage() {
                   <span>Tiền phòng: <strong className="text-slate-800">{(Number(inv.roomFee || inv.rent) || 0).toLocaleString('vi-VN')} đ</strong></span>
                   <span>Điện & Nước: <strong className="text-slate-800">{((Number(inv.electricFee || inv.electricityFee || inv.elec) || 0) + (Number(inv.waterFee || inv.water) || 0)).toLocaleString('vi-VN')} đ</strong></span>
                   {(Number(inv.serviceFee || inv.service) || 0) > 0 && <span>Dịch vụ: <strong className="text-slate-800">{(Number(inv.serviceFee || inv.service) || 0).toLocaleString('vi-VN')} đ</strong></span>}
+                  {inv.invoiceType !== 'DEPOSIT' && inv.status === 'PAID' && (
+                    <span className="text-emerald-700 font-semibold">
+                      Người thanh toán: <strong className="text-emerald-800">{inv.paidByName || inv.tenant || 'Đã xác nhận'}</strong>
+                      {inv.paymentMethod ? ` (${formatPaymentMethodLabel(inv.paymentMethod)})` : ''}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -291,7 +303,7 @@ export default function UserInvoicesPage() {
                   {selectedInvoice.paidAt && (
                     <div className="flex justify-between">
                       <span className="text-slate-500">Thời điểm thanh toán:</span>
-                      <strong className="text-slate-900">{selectedInvoice.paidAt}</strong>
+                      <strong className="text-slate-900">{formatInvoiceDateTime(selectedInvoice.paidAt)}</strong>
                     </div>
                   )}
                 </div>
@@ -308,7 +320,69 @@ export default function UserInvoicesPage() {
                 </div>
               </div>
             ) : (
-              <div className="space-y-2 font-medium">
+              <div className="space-y-3 font-medium">
+                <div className={`p-3 rounded-xl border space-y-1.5 ${
+                  selectedInvoice.status === 'PAID'
+                    ? 'bg-emerald-50/60 border-emerald-100 text-slate-700'
+                    : 'bg-slate-50 border-slate-200 text-slate-700'
+                }`}>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Mã hóa đơn:</span>
+                    <strong className="font-mono text-indigo-800">{selectedInvoice.code || selectedInvoice.id}</strong>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Phòng thuê:</span>
+                    <strong className="text-slate-900">
+                      {selectedInvoice.room}{selectedInvoice.house ? ` (${selectedInvoice.house})` : ''}
+                    </strong>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-500">Kỳ hóa đơn:</span>
+                    <strong className="text-slate-900">{selectedInvoice.month || 'Hàng tháng'}</strong>
+                  </div>
+                  {selectedInvoice.tenant && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-500">Đại diện hợp đồng:</span>
+                      <strong className="text-slate-900">{selectedInvoice.tenant}</strong>
+                    </div>
+                  )}
+                  {selectedInvoice.status === 'PAID' ? (
+                    <>
+                      <div className="flex justify-between gap-2 pt-1.5 border-t border-emerald-200/70">
+                        <span className="text-slate-500">Người thanh toán:</span>
+                        <strong className="text-emerald-800">
+                          {selectedInvoice.paidByName || selectedInvoice.tenant || 'Quản lý xác nhận'}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-500">Phương thức thanh toán:</span>
+                        <strong className="text-slate-900">
+                          {formatPaymentMethodLabel(selectedInvoice.paymentMethod)}
+                        </strong>
+                      </div>
+                      {selectedInvoice.transactionCode && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-500">Mã giao dịch:</span>
+                          <strong className="font-mono text-slate-900">{selectedInvoice.transactionCode}</strong>
+                        </div>
+                      )}
+                      {(selectedInvoice.paidAt || selectedInvoice.updatedAt) && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-slate-500">Thời điểm thanh toán:</span>
+                          <strong className="text-slate-900">
+                            {formatInvoiceDateTime(selectedInvoice.paidAt || selectedInvoice.updatedAt)}
+                          </strong>
+                        </div>
+                      )}
+                    </>
+                  ) : selectedInvoice.dueDate && (
+                    <div className="flex justify-between gap-2 pt-1.5 border-t border-slate-200">
+                      <span className="text-slate-500">Hạn thanh toán:</span>
+                      <strong className="text-rose-700">{selectedInvoice.dueDate}</strong>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex justify-between py-1 border-b border-slate-50">
                   <span className="text-slate-600">Tiền thuê phòng:</span>
                   <span className="font-bold text-slate-900">{(selectedInvoice.roomFee || selectedInvoice.rent || 0).toLocaleString('vi-VN')} đ</span>

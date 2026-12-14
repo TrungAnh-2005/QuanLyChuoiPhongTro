@@ -18,14 +18,47 @@ import {
   Camera
 } from 'lucide-react';
 import { ocrIdCard, validateCccdMatch } from '../../features/ai/api/ai.api';
+import { useAuth } from '../../features/auth/AuthContext';
+import { filterManagedProperties } from '../../features/properties/property.rules.js';
 import { useData } from '../../shared/data/RentalDataContext';
 import CameraCaptureModal from '../shared/CameraCaptureModal';
+import { compressImageToDataUrl } from '../../shared/utils/image';
 
-const DEFAULT_FACILITIES = [
-  { code: 'CS-01', name: 'Nhà Trọ Cầu Giấy - Cơ Sở 1', shortName: 'Cơ Sở 1 - Cầu Giấy', createdBy: 'staff', status: 'ACTIVE' },
-  { code: 'CS-02', name: 'Nhà Trọ Bách Khoa - Cơ Sở 2', shortName: 'Cơ Sở 2 - Bách Khoa', createdBy: 'staff2', status: 'ACTIVE' },
-  { code: 'CS-03', name: 'Nhà Trọ Đống Đa - Cơ Sở 3', shortName: 'Cơ Sở 3 - Đống Đa', createdBy: 'admin', status: 'ACTIVE' }
-];
+const formatTodayDdMmYyyy = () => {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+};
+
+const defaultComputeContractEnd = (startDateStr, months) => {
+  try {
+    const today = new Date();
+    let day = today.getDate();
+    let month = today.getMonth();
+    let year = today.getFullYear();
+    if (startDateStr && startDateStr.includes('/')) {
+      const parts = startDateStr.split('/');
+      if (parts.length === 3) {
+        day = parseInt(parts[0], 10) || day;
+        month = (parseInt(parts[1], 10) || (month + 1)) - 1;
+        year = parseInt(parts[2], 10) || year;
+      }
+    } else if (startDateStr && startDateStr.includes('-')) {
+      const parts = startDateStr.split('-');
+      if (parts.length === 3) {
+        year = parseInt(parts[0], 10) || year;
+        month = (parseInt(parts[1], 10) || (month + 1)) - 1;
+        day = parseInt(parts[2], 10) || day;
+      }
+    }
+    const d = new Date(year, month, day);
+    d.setMonth(d.getMonth() + parseInt(months || 12, 10));
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  } catch {
+    return '';
+  }
+};
 
 const SAMPLE_CCCDS = [
   {
@@ -93,26 +126,45 @@ const SAMPLE_CCCDS = [
   }
 ];
 
-export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
+export default function CreateTenantModal({
+  isOpen,
+  onClose,
+  onSaveTenant,
+  staffManageableHouses,
+  calculateContractEnd,
+}) {
+  const { user } = useAuth();
   const { rooms = [], tenants = [], boardingHouses = [] } = useData();
-  const [selectedHouseCode, setSelectedHouseCode] = useState('CS-01');
+  const [selectedHouseCode, setSelectedHouseCode] = useState('');
+
+  const computeContractEnd = calculateContractEnd || defaultComputeContractEnd;
 
   const dynamicFacilities = useMemo(() => {
-    const houses = (boardingHouses || []).filter((h) => !h.status || h.status === 'ACTIVE');
-    const source = houses.length > 0 ? houses : DEFAULT_FACILITIES;
-    return source.map((h) => ({
+    const activeHouses = (boardingHouses || []).filter(
+      (h) => (!h.status || h.status === 'ACTIVE') && h.status !== 'PENDING_APPROVAL'
+    );
+    let scoped;
+    if (Array.isArray(staffManageableHouses)) {
+      scoped = staffManageableHouses;
+    } else if (user?.role === 'ADMIN') {
+      scoped = activeHouses;
+    } else {
+      scoped = filterManagedProperties(activeHouses, user);
+    }
+    return scoped.map((h) => ({
       id: h.id,
       code: h.code || `CS-${h.id}`,
       name: h.name || h.code || `Cơ sở ${h.id}`,
       status: h.status || 'ACTIVE'
     }));
-  }, [boardingHouses]);
+  }, [boardingHouses, staffManageableHouses, user]);
 
   useEffect(() => {
-    if (
-      dynamicFacilities.length > 0 &&
-      !dynamicFacilities.some((f) => f.code === selectedHouseCode)
-    ) {
+    if (dynamicFacilities.length === 0) {
+      if (selectedHouseCode) setSelectedHouseCode('');
+      return;
+    }
+    if (!selectedHouseCode || !dynamicFacilities.some((f) => f.code === selectedHouseCode)) {
       setSelectedHouseCode(dynamicFacilities[0].code);
     }
   }, [dynamicFacilities, selectedHouseCode]);
@@ -146,18 +198,21 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
   const frontInputRef = useRef(null);
   const backInputRef = useRef(null);
 
-  // Lọc các phòng còn trống của cơ sở đang chọn (phòng có người ở tuyệt đối không hiện)
+  // Lọc các phòng còn trống của cơ sở đang chọn thuộc quyền quản lý của Staff/Chủ trọ
   const vacantRooms = useMemo(() => {
+    if (!selectedHouseCode) return [];
     return (rooms || []).filter((r) => {
-      if ((r.houseCode || 'CS-01') !== selectedHouseCode) return false;
+      if ((r.houseCode || '') !== selectedHouseCode) return false;
       if (r.status !== 'AVAILABLE') return false;
       if (r.occupants && r.occupants > 0) return false;
       return true;
     });
   }, [rooms, selectedHouseCode]);
 
+  const initialStart = useMemo(() => formatTodayDdMmYyyy(), []);
+
   // Form fields
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => ({
     fullName: '',
     identityCard: '',
     birthDate: '2000-01-01',
@@ -168,8 +223,10 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
     email: '',
     room: '',
     deposit: 3500000,
-    contractDuration: 12
-  });
+    contractDuration: 12,
+    contractStart: initialStart,
+    contractEnd: computeContractEnd(initialStart, 12)
+  }));
 
   // Tự động đồng bộ phòng và tiền cọc khi đổi cơ sở hoặc danh sách phòng trống thay đổi
   useEffect(() => {
@@ -474,6 +531,21 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
 
     const selectedFacilityObj = dynamicFacilities.find((f) => f.code === selectedHouseCode);
     const selectedRoomObj = vacantRooms.find((r) => r.number === formData.room);
+    if (!selectedFacilityObj || !selectedRoomObj) {
+      setSubmitError('Phòng hoặc cơ sở được chọn không thuộc quyền quản lý của bạn hoặc không còn trống!');
+      return;
+    }
+
+    const computedEnd = computeContractEnd(formData.contractStart, formData.contractDuration);
+
+    let cccdFrontUrl = '';
+    let cccdBackUrl = '';
+    try {
+      if (frontImage) cccdFrontUrl = await compressImageToDataUrl(frontImage, 1024, 0.8);
+      if (backImage) cccdBackUrl = await compressImageToDataUrl(backImage, 1024, 0.8);
+    } catch {
+      // Keep submission working even if optional preview re-compression fails.
+    }
 
     const newTenant = {
       id: `T${Date.now().toString().slice(-4)}`,
@@ -487,6 +559,8 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
       hometown: formData.hometown,
       address: formData.address,
       email: formData.email || '',
+      cccdFrontUrl,
+      cccdBackUrl,
       houseCode: selectedHouseCode,
       house: selectedFacilityObj?.name || selectedHouseCode,
       roomId: selectedRoomObj?.id,
@@ -494,6 +568,9 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
       rooms: [formData.room],
       status: 'ACTIVE',
       contractDuration: formData.contractDuration,
+      durationMonths: formData.contractDuration,
+      contractStart: formData.contractStart,
+      contractEnd: computedEnd,
       deposit: Math.max(0, Number(formData.deposit) || selectedRoomObj?.price || 3500000),
       createdAt: new Date().toISOString()
     };
@@ -654,22 +731,32 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
                         setFrontError(null);
                         setMismatchError(null);
                       }}
-                      className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg opacity-80 hover:opacity-100 transition-opacity"
+                      className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg opacity-80 hover:opacity-100 transition-opacity cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                     <span className="mt-1 text-[11px] font-bold text-emerald-700">✓ Đã tải mặt trước</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCameraTarget('front');
-                      }}
-                      className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer"
-                    >
-                      <Camera className="w-3 h-3" />
-                      <span>Chụp lại</span>
-                    </button>
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap justify-center">
+                      <button
+                        type="button"
+                        onClick={() => frontInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-50 text-slate-700 hover:text-purple-700 border border-slate-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        <UploadCloud className="w-3 h-3" />
+                        <span>Tải ảnh khác</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('front');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Camera className="w-3 h-3" />
+                        <span>Chụp lại</span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center py-2 w-full gap-2">
@@ -678,26 +765,37 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
                       className="cursor-pointer flex flex-col items-center w-full"
                     >
                       <UploadCloud className="w-8 h-8 text-purple-500 mb-1" />
-                      <span className="font-bold text-slate-800">Tải ảnh Mặt Trước CCCD *</span>
-                      <span className="text-[10px] text-slate-400 mt-0.5">Nhấp để chọn file ảnh</span>
+                      <span className="font-bold text-slate-800">Mặt Trước CCCD *</span>
+                      <span className="text-[10px] text-slate-400 mt-0.5">Chọn ảnh từ thiết bị hoặc chụp camera</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCameraTarget('front');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold shadow-xs cursor-pointer"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>Chụp trực tiếp</span>
-                    </button>
+                    <div className="flex items-center gap-2 flex-wrap justify-center">
+                      <button
+                        type="button"
+                        onClick={() => frontInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold shadow-xs cursor-pointer"
+                      >
+                        <UploadCloud className="w-3.5 h-3.5" />
+                        <span>Tải ảnh lên</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('front');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Chụp trực tiếp</span>
+                      </button>
+                    </div>
                   </div>
                 )}
                 <input
                   ref={frontInputRef}
                   type="file"
                   accept="image/*"
+                  data-testid="ai-cccd-front"
                   onChange={handleFrontFileChange}
                   className="hidden"
                 />
@@ -731,22 +829,32 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
                         setBackError(null);
                         setMismatchError(null);
                       }}
-                      className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg opacity-80 hover:opacity-100 transition-opacity"
+                      className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-lg opacity-80 hover:opacity-100 transition-opacity cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                     <span className="mt-1 text-[11px] font-bold text-emerald-700">✓ Đã tải mặt sau</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCameraTarget('back');
-                      }}
-                      className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer"
-                    >
-                      <Camera className="w-3 h-3" />
-                      <span>Chụp lại</span>
-                    </button>
+                    <div className="mt-1.5 flex items-center gap-1.5 flex-wrap justify-center">
+                      <button
+                        type="button"
+                        onClick={() => backInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-purple-50 text-slate-700 hover:text-purple-700 border border-slate-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        <UploadCloud className="w-3 h-3" />
+                        <span>Tải ảnh khác</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('back');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Camera className="w-3 h-3" />
+                        <span>Chụp lại</span>
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center py-2 w-full gap-2">
@@ -755,26 +863,37 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
                       className="cursor-pointer flex flex-col items-center w-full"
                     >
                       <UploadCloud className="w-8 h-8 text-slate-400 mb-1" />
-                      <span className="font-bold text-slate-700">Tải ảnh Mặt Sau CCCD *</span>
+                      <span className="font-bold text-slate-700">Mặt Sau CCCD *</span>
                       <span className="text-[10px] text-slate-400 mt-0.5">Bắt buộc đủ 2 mặt để AI đối soát 9 trường hợp</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCameraTarget('back');
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs cursor-pointer"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      <span>Chụp trực tiếp</span>
-                    </button>
+                    <div className="flex items-center gap-2 flex-wrap justify-center">
+                      <button
+                        type="button"
+                        onClick={() => backInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold shadow-xs cursor-pointer"
+                      >
+                        <UploadCloud className="w-3.5 h-3.5" />
+                        <span>Tải ảnh lên</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setCameraTarget('back');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold shadow-xs cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Chụp trực tiếp</span>
+                      </button>
+                    </div>
                   </div>
                 )}
                 <input
                   ref={backInputRef}
                   type="file"
                   accept="image/*"
+                  data-testid="ai-cccd-back"
                   onChange={handleBackFileChange}
                   className="hidden"
                 />
@@ -942,78 +1061,130 @@ export default function CreateTenantModal({ isOpen, onClose, onSaveTenant }) {
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:border-purple-500 focus:bg-white transition-all"
                 />
               </div>
+            </div>
 
-              <div>
-                <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-purple-600" />
-                  <span>Cơ sở thuê *</span>
-                </label>
-                <select
-                  value={selectedHouseCode}
-                  onChange={(e) => setSelectedHouseCode(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:border-purple-500 focus:bg-white transition-all cursor-pointer"
-                >
-                  {dynamicFacilities.length === 0 ? (
-                    <option value="">-- Chưa có cơ sở nào đang hoạt động --</option>
-                  ) : (
-                    dynamicFacilities.map((f) => {
-                      const countVacant = (rooms || []).filter((r) => {
-                        if ((r.houseCode || '') !== f.code) return false;
-                        if (r.status !== 'AVAILABLE') return false;
-                        if (r.occupants && r.occupants > 0) return false;
-                        return true;
-                      }).length;
-                      return (
-                        <option key={f.code} value={f.code}>
-                          {f.name} ({countVacant} phòng trống)
+            {/* Phân bổ Cơ sở & Phòng thuê còn trống (giống form Thủ Công) */}
+            <div className="p-4 bg-gradient-to-br from-purple-50/80 via-indigo-50/40 to-slate-50 border border-purple-200 rounded-2xl space-y-3 shadow-2xs">
+              <div className="flex items-center justify-between border-b border-purple-100 pb-2">
+                <span className="text-xs font-bold text-purple-900 flex items-center gap-1.5">
+                  <Building2 className="w-4 h-4 text-purple-600" />
+                  <span>Phân Bổ Phòng Cho Thuê</span>
+                </span>
+                <span className="text-[11px] font-semibold text-purple-700 bg-purple-100/70 px-2.5 py-0.5 rounded-full">
+                  Chỉ hiện phòng còn trống
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                    <span>Cơ sở thuê *</span>
+                  </label>
+                  <select
+                    value={selectedHouseCode}
+                    onChange={(e) => setSelectedHouseCode(e.target.value)}
+                    className="w-full bg-white border border-slate-200 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 focus:outline-none focus:border-purple-500 shadow-2xs cursor-pointer"
+                  >
+                    {dynamicFacilities.length === 0 ? (
+                      <option value="">-- Chưa có cơ sở nào đang hoạt động --</option>
+                    ) : (
+                      dynamicFacilities.map((f) => {
+                        const countVacant = (rooms || []).filter((r) => {
+                          if ((r.houseCode || '') !== f.code) return false;
+                          if (r.status !== 'AVAILABLE') return false;
+                          if (r.occupants && r.occupants > 0) return false;
+                          return true;
+                        }).length;
+                        return (
+                          <option key={f.code} value={f.code}>
+                            {f.name} ({countVacant} phòng trống)
+                          </option>
+                        );
+                      })
+                    )}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1.5 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Home className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                      <span>Phòng thuê còn trống *</span>
+                    </span>
+                    {vacantRooms.length > 0 && (
+                      <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200/60 px-1.5 py-0.5 rounded">
+                        {vacantRooms.length} phòng sẵn sàng
+                      </span>
+                    )}
+                  </label>
+                  {vacantRooms.length > 0 ? (
+                    <select
+                      value={formData.room}
+                      onChange={(e) => handleRoomChange(e.target.value)}
+                      className="w-full bg-white border border-purple-300 rounded-xl px-3 py-2.5 text-xs font-bold text-purple-800 focus:outline-none focus:ring-2 focus:ring-purple-400/20 shadow-2xs cursor-pointer"
+                    >
+                      {vacantRooms.map((r) => (
+                        <option key={r.number} value={r.number}>
+                          Phòng {r.number} - {r.floor} ({r.area}m² - {(r.price || 3500000).toLocaleString('vi-VN')} đ/tháng)
                         </option>
-                      );
-                    })
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="w-full px-3 py-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700 flex items-center gap-1.5">
+                      <span>⚠️ Cơ sở này hiện đã kín phòng!</span>
+                    </div>
                   )}
+                </div>
+              </div>
+            </div>
+
+            {/* Thông tin Hợp đồng & Tiền cọc */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Thời hạn hợp đồng</label>
+                <select
+                  value={formData.contractDuration}
+                  onChange={(e) => {
+                    const duration = Number(e.target.value);
+                    const end = computeContractEnd(formData.contractStart, duration);
+                    setFormData((prev) => ({ ...prev, contractDuration: duration, contractEnd: end }));
+                  }}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-purple-700 focus:outline-none focus:bg-white focus:border-purple-500 cursor-pointer"
+                >
+                  <option value={3}>3 Tháng (Ngắn hạn)</option>
+                  <option value={6}>6 Tháng (Trung hạn)</option>
+                  <option value={12}>12 Tháng (1 năm - Tiêu chuẩn)</option>
                 </select>
               </div>
-
               <div>
-                <label className="block text-slate-700 font-bold mb-1 flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <Home className="w-3.5 h-3.5 text-purple-600" />
-                    <span>Phòng thuê còn trống *</span>
-                  </span>
-                  {vacantRooms.length > 0 && (
-                    <span className="text-[10px] text-emerald-600 font-bold">
-                      {vacantRooms.length} phòng sẵn sàng
-                    </span>
-                  )}
-                </label>
-                {vacantRooms.length > 0 ? (
-                  <select
-                    value={formData.room}
-                    onChange={(e) => handleRoomChange(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-purple-700 focus:outline-none focus:border-purple-500 focus:bg-white transition-all cursor-pointer"
-                  >
-                    {vacantRooms.map((r) => (
-                      <option key={r.number} value={r.number}>
-                        Phòng {r.number} - {r.floor} ({r.area}m² - {(r.price || 3500000).toLocaleString('vi-VN')} đ/tháng)
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="w-full px-3 py-2 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-700">
-                    ⚠️ Cơ sở này hiện đã kín phòng (không còn phòng trống)!
-                  </div>
-                )}
+                <label className="block text-xs font-bold text-slate-700 mb-1">Ngày bắt đầu hợp đồng</label>
+                <input
+                  type="text"
+                  value={formData.contractStart}
+                  onChange={(e) => {
+                    const start = e.target.value;
+                    const end = computeContractEnd(start, formData.contractDuration);
+                    setFormData((prev) => ({ ...prev, contractStart: start, contractEnd: end }));
+                  }}
+                  placeholder="25/09/2026"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500 font-mono"
+                />
               </div>
-
               <div>
-                <label className="block text-slate-700 font-bold mb-1">
-                  Tiền cọc bảo chứng (VNĐ)
-                </label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Tiền cọc giữ chân (VNĐ)</label>
                 <input
                   type="number"
                   value={formData.deposit}
-                  onChange={(e) => setFormData({ ...formData, deposit: Number(e.target.value) })}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-emerald-700 focus:outline-none focus:border-purple-500 focus:bg-white transition-all"
+                  onChange={(e) => setFormData((prev) => ({ ...prev, deposit: Number(e.target.value) }))}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500 font-semibold"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Hạn hợp đồng đến ngày (Tự động)</label>
+                <div className="w-full bg-purple-50 border border-purple-200 rounded-xl px-3 py-2 text-xs text-purple-900 font-bold font-mono">
+                  {formData.contractEnd}
+                </div>
               </div>
             </div>
 

@@ -36,7 +36,31 @@ export function createRentalActions({ view, user, testMode, billingMonth, refres
       .some(r => hasRoomOccupants(r, view.contracts, view.roomMembers));
     if (occupied) throw new Error('Cơ sở còn người thuê. Vui lòng trả hết phòng trước khi khóa hoặc xóa cơ sở.');
   };
-  const tenantPayload = input => ({ fullName: input.fullName || input.name, identityCard: input.cccd || input.identityCard, phone: input.phone, email: input.email || undefined, birthDate: (input.birthDate || input.dob) ? isoDate(input.birthDate || input.dob) : undefined, gender: normalizeGender(input.gender), hometown: input.hometown, address: input.address });
+  const tenantPayload = input => {
+    const docs = [];
+    if (Array.isArray(input.documents)) {
+      input.documents.forEach(d => {
+        if (d?.docType && d?.fileUrl) docs.push({ docType: d.docType, fileUrl: d.fileUrl });
+      });
+    }
+    if (input.cccdFrontUrl && !docs.some(d => d.docType === 'CCCD_FRONT')) {
+      docs.push({ docType: 'CCCD_FRONT', fileUrl: input.cccdFrontUrl });
+    }
+    if (input.cccdBackUrl && !docs.some(d => d.docType === 'CCCD_BACK')) {
+      docs.push({ docType: 'CCCD_BACK', fileUrl: input.cccdBackUrl });
+    }
+    return {
+      fullName: input.fullName || input.name,
+      identityCard: input.cccd || input.identityCard,
+      phone: input.phone,
+      email: input.email || undefined,
+      birthDate: (input.birthDate || input.dob) ? isoDate(input.birthDate || input.dob) : undefined,
+      gender: normalizeGender(input.gender),
+      hometown: input.hometown,
+      address: input.address,
+      ...(docs.length > 0 ? { documents: docs } : {}),
+    };
+  };
   const resolveFloor = async input => {
     const floorNumber = Number(String(input.floor || input.floorNumber || 1).replace(/\D/g,'')) || 1;
     const targetHouse = input.boardingHouseId || input.houseCode;

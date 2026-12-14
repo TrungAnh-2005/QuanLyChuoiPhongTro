@@ -31,7 +31,9 @@ export function getStaffPendingRoomQueues(data = {}, user) {
   const belongsToStaff = createStaffScopeMatcher({ boardingHouses, rooms }, user);
 
   const pendingRoomRequests = roomRequests.filter(
-    request => ['PENDING', 'HOLDING', 'ROOMMATES_APPROVED'].includes(request.status) && belongsToStaff(request)
+    request => request.type !== 'CONTRACT_TRANSFER'
+      && ['PENDING', 'HOLDING', 'ROOMMATES_APPROVED'].includes(request.status)
+      && belongsToStaff(request)
   );
   const pendingRoommates = roommateRequestsV2.filter(
     request => request.status === 'PENDING' && belongsToStaff(request)

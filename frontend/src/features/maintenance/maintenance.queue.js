@@ -42,6 +42,7 @@ export function buildMaintenanceItems({
   meterDisputes = [],
   rooms = [],
   boardingHouses = [],
+  tenants = [],
   defaultReporter = 'Khách thuê',
 } = {}) {
   const findHouse = (roomObj, houseCode) =>
@@ -71,6 +72,7 @@ export function buildMaintenanceItems({
     const roomObj = rooms.find((r) => sameId(r.id, d.roomId));
     const houseCode = d.houseCode || roomObj?.houseCode;
     const houseObj = findHouse(roomObj, houseCode);
+    const tenantObj = tenants.find((t) => sameId(t.id, d.tenantId));
     const meterLabel = d.meterType === 'ELECTRICITY' ? 'điện' : 'nước';
     return {
       ...d,
@@ -85,7 +87,7 @@ export function buildMaintenanceItems({
       resolvedRoom: d.room || d.roomNumber || roomObj?.number || `Phòng #${d.roomId}`,
       resolvedHouseName: houseObj?.name || roomObj?.house || houseCode || 'Chưa xác định cơ sở',
       resolvedAddress: houseObj?.address || '',
-      resolvedReporter: d.tenantName || d.fullName || defaultReporter,
+      resolvedReporter: d.tenantName || d.fullName || tenantObj?.fullName || tenantObj?.name || defaultReporter,
       resolvedDate: d.createdAt || d.createdDate || d.recordedPeriod,
       ticketCode: `KN-${d.id}`,
       houseCode,

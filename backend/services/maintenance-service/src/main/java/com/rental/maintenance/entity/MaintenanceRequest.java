@@ -43,7 +43,7 @@ public class MaintenanceRequest {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String description;
 
-    @Column(length = 255)
+    @Column(columnDefinition = "LONGTEXT")
     private String imageUrl;
 
     @Enumerated(EnumType.STRING)

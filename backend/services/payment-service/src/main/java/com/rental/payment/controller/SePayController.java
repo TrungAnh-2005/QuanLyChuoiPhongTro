@@ -2,7 +2,9 @@ package com.rental.payment.controller;
 import com.netflix.discovery.EurekaClient;
 import com.rental.payment.service.VerifiedPaymentRecorder;
 import com.rental.payment.entity.PaymentMethod;
+import com.rental.payment.wallet.TenantWalletService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -18,6 +20,8 @@ public class SePayController {
     private final EurekaClient discovery;
     private final VerifiedPaymentRecorder recorder;
     private final com.rental.payment.service.DepositConfirmationService depositConfirmationService;
+    @Autowired(required = false)
+    private TenantWalletService tenantWalletService;
     private final RestClient http = RestClient.builder().baseUrl("https://userapi.sepay.vn").build();
 
     private String resolveToken() {
@@ -38,7 +42,8 @@ public class SePayController {
     @GetMapping("/check") @SuppressWarnings("unchecked")
     public Object check(
             @RequestParam Long invoiceId,
-            @RequestParam(required = false, defaultValue = "ROOM") String invoiceType) {
+            @RequestParam(required = false, defaultValue = "ROOM") String invoiceType,
+            @RequestHeader(value = "X-User-Id", required = false) String userIdHeader) {
         String token = resolveToken();
         boolean isDeposit = "DEPOSIT".equalsIgnoreCase(invoiceType);
         final String code;
@@ -76,7 +81,12 @@ public class SePayController {
             BigDecimal paid=new BigDecimal(Objects.toString(tx.get("amount_in"),"0"));
             if(content.contains(code) && paid.compareTo(amount)>=0) {
                 String txCode = "SEPAY-" + tx.get("id");
-                recorder.record(invoiceId, amount, txCode, PaymentMethod.BANK_TRANSFER, isDeposit ? "DEPOSIT" : "ROOM");
+                Long payerUserId = null;
+                try {
+                    if (userIdHeader != null && !userIdHeader.isBlank()) payerUserId = Long.parseLong(userIdHeader.trim());
+                } catch (NumberFormatException ignored) {}
+                String payerName = tenantWalletService != null ? tenantWalletService.resolvePayerName(payerUserId) : null;
+                recorder.record(invoiceId, amount, txCode, PaymentMethod.BANK_TRANSFER, isDeposit ? "DEPOSIT" : "ROOM", payerName);
                 if (isDeposit) {
                     depositConfirmationService.confirmOnlineDeposit(invoiceId, amount, txCode);
                 }

@@ -46,6 +46,11 @@ export function selectRentalView(state, { billingMonth, drafts, user, testMode }
       const r = rooms.find(r => r.id === i.roomId);
       const t = tenants.find(t => t.id === i.tenantId);
       const monthStr = `${i.year}-${String(i.month).padStart(2, '0')}`;
+      const roomReadings = (state.readings || []).filter(m => m.roomId === i.roomId && m.readingDate?.startsWith(monthStr)).sort((a, b) => b.id - a.id);
+      const elecRec = roomReadings.find(m => m.meterType === 'ELECTRICITY');
+      const waterRec = roomReadings.find(m => m.meterType === 'WATER');
+      const electricUsage = elecRec ? Math.max(0, Number(elecRec.newReading || 0) - Number(elecRec.oldReading || 0)) : 0;
+      const waterUsage = waterRec ? Math.max(0, Number(waterRec.newReading || 0) - Number(waterRec.oldReading || 0)) : 0;
       return {
         ...i,
         code: i.invoiceCode || `HD-${i.year}${String(i.month).padStart(2, '0')}-${String(i.id).padStart(2, '0')}`,
@@ -63,12 +68,19 @@ export function selectRentalView(state, { billingMonth, drafts, user, testMode }
         elec: Number(i.electricityFee || 0),
         electricityFee: Number(i.electricityFee || 0),
         electricFee: Number(i.electricityFee || 0),
+        electricUsage,
         water: Number(i.waterFee || 0),
         waterFee: Number(i.waterFee || 0),
+        waterUsage,
         service: Number(i.serviceFee || 0) + Number(i.internetFee || 0) + Number(i.parkingFee || 0),
         serviceFee: Number(i.serviceFee || 0) + Number(i.internetFee || 0) + Number(i.parkingFee || 0),
         total: Number(i.totalAmount || 0),
         totalAmount: Number(i.totalAmount || 0),
+        paidByUserId: i.paidByUserId ?? null,
+        paidByName: i.paidByName || null,
+        paymentMethod: i.paymentMethod || null,
+        transactionCode: i.transactionCode || null,
+        paidAt: i.paidAt || null,
         sentToTenant: true,
         meterRecorded: true
       };
@@ -77,9 +89,38 @@ export function selectRentalView(state, { billingMonth, drafts, user, testMode }
     const tickets = state.tickets.map(t => ({ ...t, room: rooms.find(r => r.id === t.roomId)?.number, houseCode: rooms.find(r => r.id === t.roomId)?.houseCode, tenant: tenants.find(x => x.id === t.tenantId)?.fullName, issue: t.description, date: t.requestedDate }));
     const enrich = rows => rows.map(row => ({ ...row, room: rooms.find(r => r.id === row.roomId)?.number, roomNumber: rooms.find(r => r.id === row.roomId)?.number, houseCode: rooms.find(r => r.id === row.roomId)?.houseCode, house: rooms.find(r => r.id === row.roomId)?.house, tenantName: tenants.find(t => t.id === row.tenantId)?.fullName }));
     const meters = rooms.map(r => {
-      const readings = state.readings.filter(m => m.roomId === r.id && m.readingDate?.startsWith(billingMonth)).sort((a,b) => b.id - a.id);
-      const e = readings.find(m => m.meterType === 'ELECTRICITY'), w = readings.find(m => m.meterType === 'WATER');
-      return { ...r, id: r.id, roomId: r.id, room: r.number, tenant: tenants.find(t => t.room === r.number && t.houseCode === r.houseCode)?.fullName, oldElec: e?.oldReading ?? 0, newElec: e?.newReading ?? 0, oldWater: w?.oldReading ?? 0, newWater: w?.newReading ?? 0, elecPrice: Number(e?.unitPrice ?? 3500), waterPrice: Number(w?.unitPrice ?? 25000), recorded: !!e && !!w, paid: invoices.some(i => i.roomId === r.id && i.status === 'PAID'), ...drafts[r.id] };
+      const roomReadings = state.readings
+        .filter(m => m.roomId === r.id)
+        .sort((a, b) => {
+          const dateCmp = String(b.readingDate || '').localeCompare(String(a.readingDate || ''));
+          return dateCmp !== 0 ? dateCmp : (Number(b.id || 0) - Number(a.id || 0));
+        });
+      const currentReadings = roomReadings.filter(m => m.readingDate?.startsWith(billingMonth));
+      const priorReadings = roomReadings.filter(m => m.readingDate && m.readingDate.slice(0, 7) < billingMonth);
+      const e = currentReadings.find(m => m.meterType === 'ELECTRICITY');
+      const w = currentReadings.find(m => m.meterType === 'WATER');
+      const prevE = priorReadings.find(m => m.meterType === 'ELECTRICITY');
+      const prevW = priorReadings.find(m => m.meterType === 'WATER');
+      const oldElec = e?.oldReading ?? prevE?.newReading ?? 0;
+      const oldWater = w?.oldReading ?? prevW?.newReading ?? 0;
+      const newElec = e?.newReading ?? oldElec;
+      const newWater = w?.newReading ?? oldWater;
+      return {
+        ...r,
+        id: r.id,
+        roomId: r.id,
+        room: r.number,
+        tenant: tenants.find(t => t.room === r.number && t.houseCode === r.houseCode)?.fullName,
+        oldElec,
+        newElec,
+        oldWater,
+        newWater,
+        elecPrice: Number(e?.unitPrice ?? prevE?.unitPrice ?? 3500),
+        waterPrice: Number(w?.unitPrice ?? prevW?.unitPrice ?? 25000),
+        recorded: !!e && !!w,
+        paid: invoices.some(i => i.roomId === r.id && i.status === 'PAID'),
+        ...drafts[r.id]
+      };
     });
     return { ...state, allInvoices: allInvoices, landlordProfiles:state.landlordProfiles.map(p=>{ const matched = state.landlords.find(l=>String(l.id)===String(p.userId)); return {...p,username:p.userId===user?.id?user.username:matched?.username, landlordName: p.landlordName || p.fullName || matched?.fullName, landlordPhone: p.landlordPhone || p.phone || matched?.phone}; }), boardingHouses: houses, rooms, tenants, contracts, invoices, tickets, meters, roomMembers: enrich(state.roomMembers).map(m => {
       const matchedTenant = tenants.find(t => t.id === m.tenantId);
@@ -98,6 +139,6 @@ export function selectRentalView(state, { billingMonth, drafts, user, testMode }
         cccdBackUrl: m.cccdBackUrl || matchedTenant?.cccdBackUrl || extractDocUrl(memberDocs, 'CCCD_BACK'),
         temporaryResidenceStatus: m.temporaryResidenceStatus || m.tempResidenceStatus,
       };
-    }), roomRequests: state.roomRequests.map(q => ({ ...q, tenant: tenants.find(t => t.id === q.tenantId)?.fullName, tenantName: tenants.find(t => t.id === q.tenantId)?.fullName, phone: tenants.find(t => t.id === q.tenantId)?.phone, houseCode: rooms.find(r => r.id === q.targetRoomId)?.houseCode, roomNumber: rooms.find(r => r.id === q.targetRoomId)?.number, targetRoom: rooms.find(r => r.id === q.targetRoomId)?.number, currentRoom: rooms.find(r => r.id === q.currentRoomId)?.number })), roommateRequestsV2: enrich(state.roommateRequestsV2), moveOutSettlements: enrich(state.moveOutSettlements), meterDisputes: enrich(state.meterDisputes), houseServiceConfigs: state.houseServiceConfigs.map(c => ({ ...c, houseCode: houses.find(h => h.id === c.boardingHouseId)?.code })), landlords: (testMode && user?.role !== 'ADMIN' ? [{...user,packageCode:'ENTERPRISE',status:'ACTIVE'}] : state.landlords).map(l => ({ ...l, isLocked: l.status === 'LOCKED' })) };
+    }), roomRequests: state.roomRequests.map(q => ({ ...q, tenant: tenants.find(t => t.id === q.tenantId)?.fullName, tenantName: tenants.find(t => t.id === q.tenantId)?.fullName, successorName: tenants.find(t => t.id === q.successorTenantId)?.fullName, phone: tenants.find(t => t.id === q.tenantId)?.phone, houseCode: rooms.find(r => r.id === q.targetRoomId)?.houseCode, roomNumber: rooms.find(r => r.id === q.targetRoomId)?.number, targetRoom: rooms.find(r => r.id === q.targetRoomId)?.number, currentRoom: rooms.find(r => r.id === q.currentRoomId)?.number })), roommateRequestsV2: enrich(state.roommateRequestsV2), moveOutSettlements: enrich(state.moveOutSettlements), meterDisputes: enrich(state.meterDisputes), houseServiceConfigs: state.houseServiceConfigs.map(c => ({ ...c, houseCode: houses.find(h => h.id === c.boardingHouseId)?.code })), landlords: (testMode && user?.role !== 'ADMIN' ? [{...user,packageCode:'ENTERPRISE',status:'ACTIVE'}] : state.landlords).map(l => ({ ...l, isLocked: l.status === 'LOCKED' })) };
   
 }

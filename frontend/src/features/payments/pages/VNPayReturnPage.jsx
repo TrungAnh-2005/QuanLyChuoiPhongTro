@@ -54,13 +54,16 @@ export default function VNPayReturnPage() {
   }, [params]);
 
   const isDeposit = pendingInfo?.type === 'DEPOSIT' || result?.invoiceType === 'DEPOSIT';
+  const isWallet = pendingInfo?.type === 'WALLET' || result?.invoiceType === 'WALLET';
   const backPath = isDeposit
     ? '/'
-    : (pendingInfo?.type === 'SAAS' || result?.invoiceType === 'SAAS')
-      ? '/invoices/saas'
-      : user?.role === 'STAFF'
-        ? '/invoices/tenant'
-        : '/invoices';
+    : isWallet
+      ? '/invoices'
+      : (pendingInfo?.type === 'SAAS' || result?.invoiceType === 'SAAS')
+        ? '/invoices/saas'
+        : user?.role === 'STAFF'
+          ? '/invoices/tenant'
+          : '/invoices';
 
   useEffect(() => {
     if (!result?.success || !isDeposit) return;
@@ -101,7 +104,9 @@ export default function VNPayReturnPage() {
           {result
             ? (result.success && isDeposit
                 ? 'Thanh toán tiền cọc thành công! Hợp đồng đã được kích hoạt — đang chuyển về màn hình Trọ của bạn…'
-                : result.message)
+                : result.success && isWallet
+                  ? 'Nạp tiền vào tài khoản qua VNPay thành công! Số dư ví đã được cập nhật.'
+                  : result.message)
             : 'Đang xác minh giao dịch với máy chủ…'}
         </p>
 
@@ -109,7 +114,7 @@ export default function VNPayReturnPage() {
           <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2 text-xs text-slate-600">
             {pendingInfo?.code && (
               <div className="flex justify-between">
-                <span>{isDeposit ? 'Mã đặt cọc:' : 'Mã hóa đơn:'}</span>
+                <span>{isDeposit ? 'Mã đặt cọc:' : isWallet ? 'Mã nạp tiền:' : 'Mã hóa đơn:'}</span>
                 <strong className="text-slate-900 font-mono">{pendingInfo.code}</strong>
               </div>
             )}
@@ -133,7 +138,7 @@ export default function VNPayReturnPage() {
           className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{isDeposit ? 'Chuyển đến Trọ của bạn' : 'Quay lại hóa đơn'}</span>
+          <span>{isDeposit ? 'Chuyển đến Trọ của bạn' : isWallet ? 'Quay lại ví & hóa đơn' : 'Quay lại hóa đơn'}</span>
         </Link>
       </div>
     </main>

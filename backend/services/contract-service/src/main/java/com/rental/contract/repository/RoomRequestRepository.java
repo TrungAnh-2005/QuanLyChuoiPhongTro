@@ -15,6 +15,7 @@ import java.time.Instant;
 @Repository
 public interface RoomRequestRepository extends JpaRepository<RoomRequest, Long> {
     List<RoomRequest> findByTenantId(Long tenantId);
+    List<RoomRequest> findByContractIdAndType(Long contractId, String type);
     List<RoomRequest> findByStatus(String status);
     @Query("select r.id from RoomRequest r where r.status in ('PENDING', 'HOLDING') and r.holdExpiresAt <= :now order by r.id")
     List<Long> findExpiredReservationIds(@Param("now") Instant now);

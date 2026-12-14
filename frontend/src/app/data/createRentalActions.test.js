@@ -289,3 +289,31 @@ test('meter reports retain the selected type, room and historical period without
     systemReading: null, reportedReading: 0.5,
   } });
 });
+
+test('selectRentalView carries forward latest prior meter reading into next unrecorded month', () => {
+  const state = {
+    ...initial,
+    boardingHouses: [{ id: 10, code: 'CS-01', name: 'Nhà Trọ A' }],
+    rooms: [{ id: 332, roomNumber: '101', boardingHouseId: 10, status: 'RENTED' }],
+    tenants: [{ id: 25, fullName: 'Nhung' }],
+    contracts: [{ id: 18, roomId: 332, tenantId: 25, status: 'ACTIVE' }],
+    readings: [
+      { id: 38, roomId: 332, meterType: 'ELECTRICITY', oldReading: 0, newReading: 100, unitPrice: 3500, readingDate: '2026-12-01' },
+      { id: 39, roomId: 332, meterType: 'WATER', oldReading: 0, newReading: 10, unitPrice: 25000, readingDate: '2026-12-01' },
+    ],
+  };
+
+  const nextMonthView = selectRentalView(state, { billingMonth: '2027-01', drafts: {}, user: { id: 47, role: 'STAFF' }, testMode: false });
+  assert.equal(nextMonthView.meters[0].oldElec, 100);
+  assert.equal(nextMonthView.meters[0].newElec, 100);
+  assert.equal(nextMonthView.meters[0].oldWater, 10);
+  assert.equal(nextMonthView.meters[0].newWater, 10);
+  assert.equal(nextMonthView.meters[0].recorded, false);
+
+  const earlierMonthView = selectRentalView(state, { billingMonth: '2026-01', drafts: {}, user: { id: 47, role: 'STAFF' }, testMode: false });
+  assert.equal(earlierMonthView.meters[0].oldElec, 0);
+  assert.equal(earlierMonthView.meters[0].newElec, 0);
+  assert.equal(earlierMonthView.meters[0].oldWater, 0);
+  assert.equal(earlierMonthView.meters[0].newWater, 0);
+  assert.equal(earlierMonthView.meters[0].recorded, false);
+});

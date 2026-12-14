@@ -26,6 +26,7 @@ import SaasPackageCheckout from '../../../components/subscriptions/SaasPackageCh
 import MeterAiScannerModal from '../../../components/meters/MeterAiScannerModal';
 import TrialExpiryBanner from '../../../components/subscriptions/TrialExpiryBanner';
 import { getTrialStatus } from '../../subscriptions/package.rules';
+import { sanitizeDecimalInput, formatNumericInputValue, toNumberOrZero } from '../../../shared/utils/number.js';
 
 export default function StaffMetersPage() {
   const {boardingHouses:apiBoardingHouses=[]}=useData() || {};
@@ -343,12 +344,14 @@ try {
               <select
                 value={billingMonth}
                 onChange={(e) => {
+                  const val = e.target.value;
                   if (switchBillingMonth) {
-                    switchBillingMonth(e.target.value);
+                    switchBillingMonth(val);
                   }
+                  const [yr, mo] = String(val).split('-');
                   setSaveToast({
                     type: 'INFO',
-                    message: `Đã chuyển sang ${e.target.value === '2026-10' ? 'Kỳ cước Tháng 10/2026' : e.target.value === '2026-09' ? 'Kỳ cước Tháng 09/2026' : 'Kỳ cước Tháng 08/2026'}!`
+                    message: yr && mo ? `Đã chuyển sang Kỳ cước Tháng ${mo}/${yr}!` : `Đã chuyển sang kỳ ${val}!`
                   });
                   setTimeout(() => setSaveToast(null), 3500);
                 }}
@@ -576,8 +579,8 @@ try {
                       {group.items.map((r) => {
                         const elecPrice = utilityPrices.elecPrice || r.elecPrice || 3500;
                         const waterPrice = utilityPrices.waterPrice || r.waterPrice || 25000;
-                        const elecUsed = Math.max(0, r.newElec - r.oldElec);
-                        const waterUsed = Math.max(0, r.newWater - r.oldWater);
+                        const elecUsed = Math.max(0, toNumberOrZero(r.newElec) - toNumberOrZero(r.oldElec));
+                        const waterUsed = Math.max(0, toNumberOrZero(r.newWater) - toNumberOrZero(r.oldWater));
                         const totalCost = elecUsed * elecPrice + waterUsed * waterPrice;
 
                         const roomInvoice = invoices.find(
@@ -627,10 +630,18 @@ try {
 
                       <td className="py-3.5 px-4">
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="0"
+                          aria-label={`Điện mới phòng ${r.room}`}
                           disabled={r.recorded || isPaidRoom}
-                          value={r.newElec}
-                          onChange={(e) => handleUpdate(r.id, 'newElec', e.target.value)}
+                          value={formatNumericInputValue(r.newElec)}
+                          onFocus={(e) => {
+                            if (String(r.newElec ?? '') === '0') handleUpdate(r.id, 'newElec', '');
+                            else e.target.select();
+                          }}
+                          onChange={(e) => handleUpdate(r.id, 'newElec', sanitizeDecimalInput(e.target.value))}
+                          onBlur={() => handleUpdate(r.id, 'newElec', toNumberOrZero(r.newElec))}
                           className={`w-20 rounded-lg px-2.5 py-1 font-mono font-bold text-amber-700 focus:outline-none transition-all ${
                             isPaidRoom
                               ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed font-medium'
@@ -651,10 +662,18 @@ try {
 
                       <td className="py-3.5 px-4">
                         <input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
+                          placeholder="0"
+                          aria-label={`Nước mới phòng ${r.room}`}
                           disabled={r.recorded || isPaidRoom}
-                          value={r.newWater}
-                          onChange={(e) => handleUpdate(r.id, 'newWater', e.target.value)}
+                          value={formatNumericInputValue(r.newWater)}
+                          onFocus={(e) => {
+                            if (String(r.newWater ?? '') === '0') handleUpdate(r.id, 'newWater', '');
+                            else e.target.select();
+                          }}
+                          onChange={(e) => handleUpdate(r.id, 'newWater', sanitizeDecimalInput(e.target.value))}
+                          onBlur={() => handleUpdate(r.id, 'newWater', toNumberOrZero(r.newWater))}
                           className={`w-20 rounded-lg px-2.5 py-1 font-mono font-bold text-blue-700 focus:outline-none transition-all ${
                             isPaidRoom
                               ? 'bg-slate-100 border border-slate-200 text-slate-400 cursor-not-allowed font-medium'

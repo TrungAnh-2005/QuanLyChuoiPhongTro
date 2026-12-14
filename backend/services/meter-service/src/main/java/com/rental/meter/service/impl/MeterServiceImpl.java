@@ -5,10 +5,12 @@ import com.rental.meter.entity.Meter;
 import com.rental.meter.entity.MeterReading;
 import com.rental.meter.entity.MeterType;
 import com.rental.meter.exception.AppException;
+import com.rental.meter.repository.MeterDisputeRepository;
 import com.rental.meter.repository.MeterReadingRepository;
 import com.rental.meter.repository.MeterRepository;
 import com.rental.meter.service.MeterService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,7 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 @Service
@@ -34,6 +37,9 @@ public class MeterServiceImpl implements MeterService {
 
     private final MeterRepository meterRepository;
     private final MeterReadingRepository readingRepository;
+
+    @Autowired(required = false)
+    private MeterDisputeRepository disputeRepository;
 
     @Override
     @Transactional
@@ -152,6 +158,15 @@ public class MeterServiceImpl implements MeterService {
 
         autoConfirmExpiredReadings();
 
+        String normalizedPeriod = targetPeriod.toString();
+        if (hasPendingDispute(roomId, normalizedPeriod)) {
+            throw new AppException(
+                    "Phòng đang có khiếu nại chỉ số chờ xử lý cho kỳ này, vui lòng chờ quản lý phản hồi.",
+                    HttpStatus.CONFLICT,
+                    "METER_DISPUTE_PENDING"
+            );
+        }
+
         List<MeterReading> periodReadings = readingRepository.findByRoomIdOrderByReadingDateDesc(roomId).stream()
                 .filter(r -> r.getReadingDate() != null && YearMonth.from(r.getReadingDate()).equals(targetPeriod))
                 .toList();
@@ -192,6 +207,10 @@ public class MeterServiceImpl implements MeterService {
         List<MeterReading> expired = new ArrayList<>();
 
         for (MeterReading reading : pendingReadings) {
+            if (reading.getRoomId() != null && reading.getReadingDate() != null
+                    && hasPendingDispute(reading.getRoomId(), YearMonth.from(reading.getReadingDate()).toString())) {
+                continue;
+            }
             LocalDateTime deadline = resolveAutoConfirmDeadline(reading);
             if (deadline != null && !deadline.isAfter(now)) {
                 reading.setConfirmationStatus(STATUS_AUTO_CONFIRMED);
@@ -205,6 +224,15 @@ public class MeterServiceImpl implements MeterService {
             readingRepository.saveAll(expired);
         }
         return expired.size();
+    }
+
+    private boolean hasPendingDispute(Long roomId, String period) {
+        if (disputeRepository == null || roomId == null || period == null) {
+            return false;
+        }
+        return disputeRepository.findByRoomId(roomId).stream().anyMatch(d ->
+                "PENDING".equalsIgnoreCase(d.getStatus())
+                        && Objects.equals(d.getRecordedPeriod(), period));
     }
 
     private LocalDateTime resolveAutoConfirmDeadline(MeterReading reading) {

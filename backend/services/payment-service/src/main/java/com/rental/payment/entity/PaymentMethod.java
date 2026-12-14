@@ -5,5 +5,6 @@ public enum PaymentMethod {
     BANK_TRANSFER,
     ONLINE,
     VNPAY,
-    MOMO
+    MOMO,
+    WALLET
 }

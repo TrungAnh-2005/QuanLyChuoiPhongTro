@@ -12,11 +12,10 @@ import { MAINTENANCE_CATEGORIES as CATEGORIES } from '../maintenance.categories.
 import { buildMaintenanceItems } from '../maintenance.queue.js';
 
 const sameId = (left, right) => left != null && right != null && String(left) === String(right);
-const DEFAULT_IMAGE = 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?w=600&auto=format&fit=crop';
 
 export default function UserMaintenancePage() {
   const { user } = useAuth();
-  const { tickets = [], meterDisputes = [], boardingHouses = [], rooms = [], readings = [], createTicket, submitMeterDispute } = useData();
+  const { tickets = [], meterDisputes = [], boardingHouses = [], rooms = [], readings = [], tenants = [], createTicket, submitMeterDispute } = useData();
   const { currentTenant, activeContracts, rentedRooms, hasActiveRental } = useTenantResidency();
 
   const location = useLocation();
@@ -42,7 +41,7 @@ export default function UserMaintenancePage() {
     issue: '',
     tenant: user?.fullName || currentTenant?.fullName || 'Khách thuê',
     priority: 'MEDIUM',
-    imageUrl: DEFAULT_IMAGE,
+    imageUrl: '',
   });
 
   const unifiedRequests = useMemo(() => {
@@ -58,9 +57,10 @@ export default function UserMaintenancePage() {
       meterDisputes: meterDisputes.filter(isOwn),
       rooms,
       boardingHouses,
+      tenants,
       defaultReporter: currentTenant?.fullName || user?.fullName || 'Khách thuê',
     });
-  }, [tickets, meterDisputes, activeContracts, activeRoomNumbers, currentTenant, rooms, boardingHouses, user]);
+  }, [tickets, meterDisputes, activeContracts, activeRoomNumbers, currentTenant, rooms, boardingHouses, tenants, user]);
 
   const handleOpenCreateModal = () => {
     if (!hasActiveRental || activeRoomNumbers.length === 0) {
@@ -81,13 +81,17 @@ export default function UserMaintenancePage() {
       e.preventDefault();
       if (!newTicket.issue.trim() || !newTicket.category) return;
       const targetRoomName = newTicket.room || activeRoomNumbers[0] || 'Khu vực chung';
-      const targetRoomObj = rentedRooms.find((r) => r.number === targetRoomName) || rooms.find((r) => r.number === targetRoomName);
+      const isCommonArea = targetRoomName === 'Khu vực chung';
+      const targetRoomObj = isCommonArea
+        ? rentedRooms[0]
+        : (rentedRooms.find((r) => r.number === targetRoomName) || rooms.find((r) => r.number === targetRoomName));
       await createTicket({
         ...newTicket,
-        room: targetRoomName,
+        room: isCommonArea ? (rentedRooms[0]?.number || 'Khu vực chung') : targetRoomName,
         roomId: targetRoomObj?.id,
         tenantId: currentTenant?.id,
         houseCode: targetRoomObj?.houseCode || null,
+        title: isCommonArea ? `[Khu vực chung] ${newTicket.issue.trim().slice(0, 120)}` : newTicket.issue.trim(),
         tenant: user?.fullName || currentTenant?.fullName || 'Khách thuê',
         status: 'PENDING',
       });
@@ -98,7 +102,7 @@ export default function UserMaintenancePage() {
         issue: '',
         tenant: user?.fullName || currentTenant?.fullName || 'Khách thuê',
         priority: 'MEDIUM',
-        imageUrl: DEFAULT_IMAGE,
+        imageUrl: '',
       });
     } catch (error) {
       window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
@@ -151,18 +155,39 @@ export default function UserMaintenancePage() {
             </div>
 
             {item.sourceType === 'METER_DISPUTE' ? (
-              item.resolutionNotes ? (
-                <p className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-slate-700">
-                  <span className="font-bold text-slate-900">Phản hồi từ quản lý: </span>
-                  {item.resolutionNotes}
-                </p>
-              ) : (
-                <p className="text-slate-500 italic">
-                  {item.status === 'PENDING'
-                    ? 'Ban Quản Lý đang tiếp nhận và đối soát chỉ số công tơ của bạn.'
-                    : 'Khiếu nại đã được xử lý và chưa có ghi chú bổ sung.'}
-                </p>
-              )
+              <div className="space-y-2">
+                {item.status === 'RESOLVED' && (item.adjustedReading != null || Number(item.refundAmount) > 0) && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
+                    {item.adjustedReading != null && (
+                      <div className="flex items-center justify-between">
+                        <span>Chỉ số sau điều chỉnh:</span>
+                        <strong className="font-mono">{Number(item.adjustedReading)}</strong>
+                      </div>
+                    )}
+                    {Number(item.refundAmount) > 0 && (
+                      <div className="flex items-center justify-between">
+                        <span>Hoàn vào Ví Cư Dân:</span>
+                        <strong className="font-mono text-emerald-700">
+                          +{Number(item.refundAmount).toLocaleString('vi-VN')} đ
+                          {item.refundReference ? ` (${item.refundReference})` : ''}
+                        </strong>
+                      </div>
+                    )}
+                  </div>
+                )}
+                {item.resolutionNotes ? (
+                  <p className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-slate-700">
+                    <span className="font-bold text-slate-900">Phản hồi từ quản lý: </span>
+                    {item.resolutionNotes}
+                  </p>
+                ) : (
+                  <p className="text-slate-500 italic">
+                    {item.status === 'PENDING'
+                      ? 'Ban Quản Lý đang tiếp nhận và đối soát chỉ số công tơ của bạn.'
+                      : 'Khiếu nại đã được xử lý và chưa có ghi chú bổ sung.'}
+                  </p>
+                )}
+              </div>
             ) : item.resolvedTechnician ? (
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
