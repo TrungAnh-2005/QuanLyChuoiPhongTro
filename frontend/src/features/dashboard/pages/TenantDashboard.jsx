@@ -1,5 +1,6 @@
 import HoldDepositDetails from '../../../components/rooms/HoldDepositDetails.jsx';
 import { tenantRoomRequests, isRentalRequest, depositProgress } from '../../rooms/room.rules.js';
+import { findPendingCheckoutRequest } from '../../contracts/checkout.rules.js';
 import { useTenantResidency } from '../../tenants/useTenantResidency';
 import { useReservationRefresh } from '../../rooms/useReservationRefresh.js';
 import LeaveRoomModal from '../../../components/dashboard/LeaveRoomModal.jsx';
@@ -43,6 +44,9 @@ export default function UserDashboard() {
     resetRoomPaymentStatus,
     signContractElectronically,
     leaveRoom,
+    respondContractTransfer,
+    cancelContractTransfer,
+    forceCheckoutRoom,
     submitCheckoutRequest,
     voteRoommateRequest,
     updateTenantRoomRequest,
@@ -62,8 +66,11 @@ export default function UserDashboard() {
   const [leaveReason, setLeaveReason] = useState('');
   const [agreedForfeitLeave, setAgreedForfeitLeave] = useState(false);
   const [leaveSuccess, setLeaveSuccess] = useState(false);
+  const [leaveSuccessMode, setLeaveSuccessMode] = useState('LEFT');
   const [leaveSubmitting, setLeaveSubmitting] = useState(false);
   const [leaveError, setLeaveError] = useState('');
+  const [transferBusyId, setTransferBusyId] = useState(null);
+  const [transferDeclineReason, setTransferDeclineReason] = useState('');
   const leaveInFlight = useRef(false);
 
   const [checkoutModal, setCheckoutModal] = useState(null);
@@ -146,24 +153,17 @@ export default function UserDashboard() {
     setLeaveReason('');
     setSelectedSuccessor('');
     setLeaveSuccess(false);
+    setLeaveSuccessMode('LEFT');
     setLeaveError('');
   }, []);
 
   const pendingCheckoutRequest = useMemo(() => {
     if (!myRentalContract && !myRoomNumber) return null;
-    const closedStatuses = new Set(['REJECTED', 'CANCELLED', 'COMPLETED', 'SETTLED']);
-    return (roomRequests || []).find((req) => {
-      if (req.type !== 'CHECKOUT' && req.type !== 'RETURN') return false;
-      if (closedStatuses.has(req.status)) return false;
-      if (myRentalContract?.id && req.contractId != null && String(req.contractId) === String(myRentalContract.id)) {
-        return true;
-      }
-      if (myRentalContract?.roomId && req.targetRoomId != null && String(req.targetRoomId) === String(myRentalContract.roomId)) {
-        return true;
-      }
-      const reqRoom = req.targetRoom || req.currentRoom;
-      return Boolean(myRoomNumber && reqRoom && reqRoom === myRoomNumber);
-    }) || null;
+    return findPendingCheckoutRequest(roomRequests, {
+      contractId: myRentalContract?.id ?? null,
+      roomId: myRentalContract?.roomId ?? null,
+      roomNumber: myRoomNumber,
+    });
   }, [roomRequests, myRentalContract, myRoomNumber]);
 
   const hasPendingCheckoutRequest = Boolean(pendingCheckoutRequest);
@@ -192,22 +192,18 @@ export default function UserDashboard() {
     return rooms.find(r => r.id === myRentalContract?.roomId && r.number === num);
   }, [checkoutModal, rooms, myRentalContract]);
 
-  const isCheckoutRoomMulti = (selectedCheckoutRoomObj?.occupants || 1) > 1;
-
   const unpaidInvoicesForLeave = useMemo(() => {
-    if (!leaveModal) return [];
+    if (!myRentalContract?.roomId && !myRentalContract?.id) return [];
     return (allInvoices || []).filter(inv =>
-      inv.roomId === myRentalContract?.roomId && inv.tenantId === myTenant?.id
+      (inv.roomId === myRentalContract?.roomId || (myRentalContract?.id != null && inv.contractId === myRentalContract.id))
       && inv.status !== 'PAID' && inv.status !== 'CANCELLED'
     );
-  }, [leaveModal, allInvoices, myRentalContract, myTenant]);
+  }, [allInvoices, myRentalContract]);
 
   const hasUnpaidBillsForLeave = unpaidInvoicesForLeave.length > 0;
   const totalUnpaidForLeave = unpaidInvoicesForLeave.reduce((sum, inv) => sum + (Number(inv.totalAmount ?? inv.total) || 0), 0);
 
-  const hasUnpaidBillsForCheckout = useMemo(() => allInvoices.some(inv =>
-    inv.roomId === myRentalContract?.roomId && !['PAID', 'CANCELLED'].includes(inv.status)
-  ), [allInvoices, myRentalContract]);
+  const hasUnpaidBillsForCheckout = hasUnpaidBillsForLeave;
 
   const myActiveContract = myRentalContract || myContract;
 
@@ -226,12 +222,58 @@ export default function UserDashboard() {
     && m.status === 'ACTIVE' && m.tenantId !== myTenant?.id
   ), [roomMembers, myRentalContract, myTenant]);
 
+  const isCheckoutRoomMulti = otherRoommates.length > 0 || (selectedCheckoutRoomObj?.occupants || 1) > 1;
+
+  const contractTransferRequests = useMemo(() => {
+    if (!myRentalContract?.id) return [];
+    return (roomRequests || []).filter(
+      req => req.type === 'CONTRACT_TRANSFER' && String(req.contractId) === String(myRentalContract.id)
+    );
+  }, [roomRequests, myRentalContract]);
+
+  const incomingTransferRequest = useMemo(() => {
+    if (!myTenant?.id) return null;
+    return contractTransferRequests.find(
+      req => req.status === 'PENDING' && String(req.successorTenantId) === String(myTenant.id)
+    ) || null;
+  }, [contractTransferRequests, myTenant]);
+
+  const outgoingPendingTransfer = useMemo(() => {
+    if (!isRepresentative || !myTenant?.id) return null;
+    return contractTransferRequests.find(
+      req => req.status === 'PENDING' && String(req.tenantId) === String(myTenant.id)
+    ) || null;
+  }, [contractTransferRequests, isRepresentative, myTenant]);
+
+  const rejectedSuccessorIds = useMemo(() => {
+    return new Set(
+      contractTransferRequests
+        .filter(req => req.status === 'REJECTED' && req.successorTenantId != null)
+        .map(req => String(req.successorTenantId))
+    );
+  }, [contractTransferRequests]);
+
+  const allRoommatesRejected = Boolean(
+    isRepresentative
+    && otherRoommates.length > 0
+    && otherRoommates.every(m => m.tenantId != null && rejectedSuccessorIds.has(String(m.tenantId)))
+  );
+
   const pendingRoommateRequests = useMemo(() => {
     if (!myRoomNumber || !myRentalContract?.roomId) return [];
     const uid = user?.id;
     const uName = (user?.fullName || '').toLowerCase().trim();
     return (roomRequests || []).filter((req) => {
-      const sameRoom = String(req.targetRoomId) === String(myRentalContract.roomId) || req.targetRoom === myRoomNumber;
+      if (
+        (req.type === 'CHECKOUT' || req.type === 'RETURN')
+        && myTenant?.id != null
+        && String(req.tenantId) === String(myTenant.id)
+      ) {
+        return false;
+      }
+      const sameRoom = req.targetRoomId != null
+        ? String(req.targetRoomId) === String(myRentalContract.roomId)
+        : Boolean(req.targetRoom && req.targetRoom === myRoomNumber);
       const isWaiting = req.status === 'WAITING_ROOMMATES';
       const hasNotVoted = !(req.roommateVotes || []).some((v) =>
         (uid != null && v.userId != null && String(v.userId) === String(uid))
@@ -239,15 +281,18 @@ export default function UserDashboard() {
       );
       return sameRoom && isWaiting && hasNotVoted;
     });
-  }, [myRoomNumber, myRentalContract?.roomId, roomRequests, user]);
+  }, [myRoomNumber, myRentalContract?.roomId, myTenant?.id, roomRequests, user]);
 
   const alreadyVotedRoommateRequests = useMemo(() => {
     if (!myRoomNumber || !myRentalContract?.roomId) return [];
     const uid = user?.id;
     const uName = (user?.fullName || '').toLowerCase().trim();
     return (roomRequests || []).filter((req) => {
-      if (req.type !== 'ROOMMATE' || req.status !== 'WAITING_ROOMMATES') return false;
-      const sameRoom = String(req.targetRoomId) === String(myRentalContract.roomId) || req.targetRoom === myRoomNumber;
+      const isVoteType = req.type === 'ROOMMATE' || req.type === 'CHECKOUT' || req.type === 'RETURN';
+      if (!isVoteType || req.status !== 'WAITING_ROOMMATES') return false;
+      const sameRoom = req.targetRoomId != null
+        ? String(req.targetRoomId) === String(myRentalContract.roomId)
+        : Boolean(req.targetRoom && req.targetRoom === myRoomNumber);
       const votedYes = (req.roommateVotes || []).some((v) =>
         Boolean(v.approved) && (
           (uid != null && v.userId != null && String(v.userId) === String(uid))
@@ -267,15 +312,61 @@ export default function UserDashboard() {
     setLeaveSubmitting(true);
     setLeaveError('');
     try {
-      await leaveRoom(myRentalContract.roomNumber, user?.fullName, {
+      const result = await leaveRoom(myRentalContract.roomNumber, user?.fullName, {
         roomId: myRentalContract.roomId,
         contractId: myRentalContract.id,
         successorTenantId: selectedSuccessor ? Number(selectedSuccessor) : null,
         reason: leaveReason,
       });
+      const isPendingTransfer = Boolean(
+        result?.pendingAcceptance
+        || result?.type === 'CONTRACT_TRANSFER'
+        || result?.data?.type === 'CONTRACT_TRANSFER'
+      );
+      setLeaveSuccessMode(isPendingTransfer ? 'TRANSFER_PENDING' : 'LEFT');
       setLeaveSuccess(true);
     } catch (error) {
       setLeaveError(error.message || 'Không thể rời phòng.');
+    } finally {
+      leaveInFlight.current = false;
+      setLeaveSubmitting(false);
+    }
+  };
+
+  const handleForceCheckout = async (e) => {
+    e.preventDefault();
+    if (leaveInFlight.current || !leaveModal || !myRentalContract || !myTenant || !agreedForfeitLeave || hasUnpaidBillsForLeave) return;
+    if (!forceCheckoutRoom) return;
+
+    leaveInFlight.current = true;
+    setLeaveSubmitting(true);
+    setLeaveError('');
+    try {
+      await forceCheckoutRoom(myRentalContract.id, {
+        tenantId: myTenant.id,
+        reason: leaveReason,
+      });
+      setLeaveSuccessMode('FORCE_CHECKOUT');
+      setLeaveSuccess(true);
+    } catch (error) {
+      setLeaveError(error.message || 'Không thể gửi yêu cầu cưỡng chế trả phòng.');
+    } finally {
+      leaveInFlight.current = false;
+      setLeaveSubmitting(false);
+    }
+  };
+
+  const handleCancelTransfer = async (requestId) => {
+    if (!cancelContractTransfer || leaveInFlight.current) return;
+    leaveInFlight.current = true;
+    setLeaveSubmitting(true);
+    setLeaveError('');
+    try {
+      await cancelContractTransfer(requestId);
+      setPaySuccessToast('Đã hủy yêu cầu bàn giao hợp đồng.');
+      setTimeout(() => setPaySuccessToast(null), 5000);
+    } catch (error) {
+      setLeaveError(error.message || 'Không thể hủy yêu cầu bàn giao.');
     } finally {
       leaveInFlight.current = false;
       setLeaveSubmitting(false);
@@ -434,7 +525,11 @@ export default function UserDashboard() {
   const leaveDialog = (
     <LeaveRoomModal
       agreedForfeitLeave={agreedForfeitLeave}
+      allRoommatesRejected={allRoommatesRejected}
+      handleCancelTransfer={handleCancelTransfer}
+      handleForceCheckout={handleForceCheckout}
       handleSendLeave={handleSendLeave}
+      hasPendingCheckoutRequest={hasPendingCheckoutRequest}
       hasUnpaidBillsForLeave={hasUnpaidBillsForLeave}
       isRepresentative={isRepresentative}
       leaveError={leaveError}
@@ -442,15 +537,18 @@ export default function UserDashboard() {
       leaveSubmitting={leaveSubmitting}
       leaveReason={leaveReason}
       leaveSuccess={leaveSuccess}
+      leaveSuccessMode={leaveSuccessMode}
       myRoomNumber={myRoomNumber}
+      onPayInvoice={inv => setPayingInvoice(inv)}
       otherRoommates={otherRoommates}
-      payInvoice={payInvoice}
+      outgoingPendingTransfer={outgoingPendingTransfer}
+      rejectedSuccessorIds={rejectedSuccessorIds}
       selectedSuccessor={selectedSuccessor}
       setAgreedForfeitLeave={setAgreedForfeitLeave}
       setLeaveModal={setLeaveModal}
       setLeaveReason={setLeaveReason}
       setLeaveSuccess={setLeaveSuccess}
-      setPaySuccessToast={setPaySuccessToast}
+      setLeaveSuccessMode={setLeaveSuccessMode}
       setSelectedSuccessor={setSelectedSuccessor}
       totalUnpaidForLeave={totalUnpaidForLeave}
       unpaidInvoicesForLeave={unpaidInvoicesForLeave}
@@ -623,6 +721,134 @@ export default function UserDashboard() {
         </div>
       )}
 
+      {/* BANNER TIẾP NHẬN / CHỜ BÀN GIAO HỢP ĐỒNG ĐẠI DIỆN */}
+      {incomingTransferRequest && (
+        <div className="p-5 bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-purple-500/10 border-2 border-purple-500/40 rounded-3xl space-y-3 shadow-md">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center font-bold shrink-0 shadow-sm">
+                👑
+              </div>
+              <div className="space-y-1">
+                <h4 className="font-extrabold text-sm text-purple-950">
+                  Yêu Cầu Tiếp Nhận Hợp Đồng Đại Diện — Phòng {myRoomNumber}
+                </h4>
+                <p className="text-xs text-purple-900 leading-relaxed">
+                  <strong>{incomingTransferRequest.tenant || incomingTransferRequest.tenantName || 'Người đại diện phòng'}</strong> muốn rời phòng và đề nghị chuyển quyền đại diện Hợp đồng cho bạn.
+                  {incomingTransferRequest.note ? ` Lý do: "${incomingTransferRequest.note}".` : ''}
+                </p>
+                <p className="text-[11px] text-purple-700">
+                  Hợp đồng chỉ chuyển sang bạn khi bạn bấm Đồng ý tiếp nhận. Nếu bạn từ chối, hợp đồng vẫn giữ nguyên cho người đại diện hiện tại.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+              <input
+                type="text"
+                value={transferDeclineReason}
+                onChange={(e) => setTransferDeclineReason(e.target.value)}
+                placeholder="Lý do nếu từ chối (tùy chọn)"
+                className="bg-white border border-purple-200 rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500"
+              />
+              <button
+                type="button"
+                disabled={transferBusyId === incomingTransferRequest.id}
+                onClick={async () => {
+                  try {
+                    setTransferBusyId(incomingTransferRequest.id);
+                    await respondContractTransfer?.(incomingTransferRequest.id, false, transferDeclineReason);
+                    setTransferDeclineReason('');
+                    setPaySuccessToast('Đã từ chối tiếp nhận hợp đồng. Người đại diện hiện tại đã nhận được thông báo.');
+                    setTimeout(() => setPaySuccessToast(null), 5000);
+                  } catch (error) {
+                    window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
+                  } finally {
+                    setTransferBusyId(null);
+                  }
+                }}
+                className="px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 font-bold rounded-xl text-xs transition-colors btn-press-ghost cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                ❌ Từ Chối Nhận HĐ
+              </button>
+              <button
+                type="button"
+                disabled={transferBusyId === incomingTransferRequest.id}
+                onClick={async () => {
+                  try {
+                    setTransferBusyId(incomingTransferRequest.id);
+                    await respondContractTransfer?.(incomingTransferRequest.id, true, '');
+                    setTransferDeclineReason('');
+                    setPaySuccessToast(`Bạn đã trở thành Người đại diện Hợp đồng Phòng ${myRoomNumber}!`);
+                    setTimeout(() => setPaySuccessToast(null), 5000);
+                  } catch (error) {
+                    window.dispatchEvent(new CustomEvent('rental:api-error', { detail: error.message }));
+                  } finally {
+                    setTransferBusyId(null);
+                  }
+                }}
+                className="px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold rounded-xl text-xs transition-all shadow-md shadow-emerald-600/20 btn-press cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                ✅ Đồng Ý Tiếp Nhận HĐ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {outgoingPendingTransfer && (
+        <div className="p-4 bg-amber-50 border-2 border-amber-300 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 shadow-xs">
+          <div className="space-y-0.5">
+            <div className="font-extrabold text-sm">
+              ⏳ Đang chờ {outgoingPendingTransfer.successorName || 'bạn cùng phòng'} đồng ý tiếp nhận Hợp đồng Phòng {myRoomNumber}
+            </div>
+            <p className="text-amber-800">
+              Bạn vẫn là người đại diện đứng tên hợp đồng và chưa rời phòng cho tới khi bạn cùng phòng bấm Đồng ý.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={leaveSubmitting}
+            onClick={() => handleCancelTransfer(outgoingPendingTransfer.id)}
+            className="px-4 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-200 font-bold rounded-xl text-xs cursor-pointer shrink-0 disabled:opacity-50"
+          >
+            Hủy yêu cầu bàn giao
+          </button>
+        </div>
+      )}
+
+      {allRoommatesRejected && !outgoingPendingTransfer && !hasPendingCheckoutRequest && (
+        <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-rose-950 shadow-xs">
+          <div className="space-y-0.5">
+            <div className="font-extrabold text-sm">
+              ⚠️ Không có thành viên nào đồng ý tiếp nhận Hợp đồng Phòng {myRoomNumber}
+            </div>
+            <p className="text-rose-800">
+              Tất cả bạn cùng phòng đều đã từ chối nhận hợp đồng. Bạn có thể gửi đơn cưỡng chế trả toàn bộ phòng cho Ban Quản Lý.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openLeave(myRoomNumber)}
+            className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs cursor-pointer shrink-0 shadow-sm"
+          >
+            🚨 Cưỡng Chế Trả Toàn Bộ Phòng
+          </button>
+        </div>
+      )}
+
+      {isRepresentative && pendingCheckoutRequest?.status === 'WAITING_ROOMMATES' && (
+        <div className="p-4 bg-amber-50 border-2 border-amber-300 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 shadow-xs">
+          <div className="space-y-0.5">
+            <div className="font-extrabold text-sm">
+              ⏳ Đơn trả toàn bộ Phòng {myRoomNumber} đang chờ bạn cùng phòng biểu quyết ({pendingCheckoutRequest.approvedVotes ?? 0}/{pendingCheckoutRequest.requiredVotes || Math.max(otherRoommates.length, 1)} phiếu đồng ý)
+            </div>
+            <p className="text-amber-800">
+              Tất cả thành viên đang ở trong phòng phải đồng ý thì đơn mới được chuyển tới Ban Quản Lý phê duyệt. Nếu 1 thành viên từ chối, đơn trả phòng sẽ bị hủy.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* BANNER THÔNG BÁO BIỂU QUYẾT ĐANG CHỜ PHÒNG NÀY PHÊ DUYỆT */}
       {pendingRoommateRequests.length > 0 && (
         <div className="space-y-3">
@@ -690,7 +916,15 @@ export default function UserDashboard() {
           {alreadyVotedRoommateRequests.map((req) => (
             <div key={`voted-${req.id}`} className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-2xl text-xs text-indigo-900 flex items-center justify-between gap-3">
               <span>
-                ✅ Bạn đã biểu quyết <strong>Đồng ý</strong> cho <strong>{req.tenant || req.tenantName}</strong> vào ở ghép — Đang chờ các thành viên còn lại trong phòng biểu quyết{req.requiredVotes ? ` (${req.approvedVotes ?? 1}/${req.requiredVotes} phiếu)` : ''}.
+                {req.type === 'CHECKOUT' || req.type === 'RETURN' ? (
+                  <>
+                    ✅ Bạn đã biểu quyết <strong>Đồng ý</strong> trả toàn bộ <strong>Phòng {req.targetRoom || myRoomNumber}</strong> — Đang chờ các thành viên còn lại trong phòng biểu quyết{req.requiredVotes ? ` (${req.approvedVotes ?? 1}/${req.requiredVotes} phiếu)` : ''}.
+                  </>
+                ) : (
+                  <>
+                    ✅ Bạn đã biểu quyết <strong>Đồng ý</strong> cho <strong>{req.tenant || req.tenantName}</strong> vào ở ghép — Đang chờ các thành viên còn lại trong phòng biểu quyết{req.requiredVotes ? ` (${req.approvedVotes ?? 1}/${req.requiredVotes} phiếu)` : ''}.
+                  </>
+                )}
               </span>
             </div>
           ))}
@@ -736,6 +970,11 @@ export default function UserDashboard() {
             >
               <LogOut className="w-4 h-4 text-amber-600" />
               <span>Rời Phòng (Dọn Ra Ngoài)</span>
+              {hasUnpaidBillsForLeave && (
+                <span className="text-[10px] bg-rose-200 text-rose-800 px-1.5 py-0.5 rounded-md font-extrabold">
+                  Còn hóa đơn
+                </span>
+              )}
             </button>
 
             {isRepresentative && (
@@ -765,7 +1004,7 @@ export default function UserDashboard() {
                 <span>{hasPendingCheckoutRequest ? 'Đã Nộp Đơn Trả Phòng' : 'Trả Toàn Bộ Phòng (HĐ)'}</span>
                 {hasPendingCheckoutRequest ? (
                   <span className="text-[10px] bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded-md font-extrabold">
-                    Đang chờ duyệt
+                    {pendingCheckoutRequest?.status === 'WAITING_ROOMMATES' ? 'Chờ phòng biểu quyết' : 'Đang chờ duyệt'}
                   </span>
                 ) : hasUnpaidBillsForCheckout && (
                   <span className="text-[10px] bg-rose-200 text-rose-800 px-1.5 py-0.5 rounded-md font-extrabold">
@@ -860,11 +1099,14 @@ export default function UserDashboard() {
                 <span className="status-pill status-pill-success">✓ Đã đóng đủ kỳ này ({(myCurrentInvoice?.total || 0).toLocaleString('vi-VN')} ₫)</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (resetRoomPaymentStatus) {
-                      resetRoomPaymentStatus(myRoomNumber);
+                  onClick={async () => {
+                    if (!resetRoomPaymentStatus) return;
+                    try {
+                      await resetRoomPaymentStatus(myCurrentInvoice || myRoomNumber);
                       setPaySuccessToast('Đã mở lại trạng thái Chưa Thanh Toán để bạn kiểm thử SePay / VNPay / MoMo!');
                       setTimeout(() => setPaySuccessToast(null), 4000);
+                    } catch {
+                      // Error toast handled by API command wrapper
                     }
                   }}
                   className="text-[10px] text-indigo-700 hover:text-indigo-900 font-bold underline bg-indigo-50 hover:bg-indigo-100 px-2 py-1 rounded-lg border border-indigo-200 cursor-pointer transition-colors"
@@ -1114,8 +1356,12 @@ export default function UserDashboard() {
         onSuccess={async (paidInv, payMethod) => {
           try {
 
-            const methodLabel = payMethod === 'VNPAY' ? 'Cổng VNPay' : (payMethod === 'MOMO' ? 'Ví MoMo' : 'SePay VietQR');
-            await payInvoice(payingInvoice.id, methodLabel);
+            const methodLabel = payMethod === 'WALLET' ? 'Số dư ví' : (payMethod === 'VNPAY' ? 'Cổng VNPay' : (payMethod === 'MOMO' ? 'Ví MoMo' : 'SePay VietQR'));
+            if (payMethod === 'WALLET') {
+              if (refreshData) await refreshData();
+            } else {
+              await payInvoice(payingInvoice.id, methodLabel);
+            }
             setPayingInvoice(null);
             setPaySuccessToast(`Đã thanh toán thành công qua ${methodLabel} cho hóa đơn ${payingInvoice.code}!`);
             setTimeout(() => setPaySuccessToast(null), 6000);

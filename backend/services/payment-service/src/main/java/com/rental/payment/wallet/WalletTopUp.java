@@ -59,4 +59,12 @@ public class WalletTopUp {
         this.bankAccountId = bankAccountId;
         this.createdAt = createdAt;
     }
+
+    static WalletTopUp confirmedRefund(UUID id, long userId, long amount, String reference, String accountNumber,
+                                     UUID bankAccountId, Instant now, String providerTransactionId) {
+        WalletTopUp entry = new WalletTopUp(id, userId, amount, reference, "REFUND", accountNumber, bankAccountId, now);
+        entry.confirmedAt = now;
+        entry.providerTransactionId = providerTransactionId;
+        return entry;
+    }
 }

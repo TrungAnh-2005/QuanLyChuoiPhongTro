@@ -50,13 +50,16 @@ export default function MoMoReturnPage() {
   }, [params]);
 
   const isDeposit = pendingInfo?.type === 'DEPOSIT' || result?.invoiceType === 'DEPOSIT';
+  const isWallet = pendingInfo?.type === 'WALLET' || result?.invoiceType === 'WALLET';
   const backPath = isDeposit
     ? '/'
-    : (pendingInfo?.type === 'SAAS' || result?.invoiceType === 'SAAS')
-      ? '/invoices/saas'
-      : user?.role === 'STAFF'
-        ? '/invoices/tenant'
-        : '/invoices';
+    : isWallet
+      ? '/invoices'
+      : (pendingInfo?.type === 'SAAS' || result?.invoiceType === 'SAAS')
+        ? '/invoices/saas'
+        : user?.role === 'STAFF'
+          ? '/invoices/tenant'
+          : '/invoices';
 
   useEffect(() => {
     if (!result?.success || !isDeposit) return;
@@ -91,7 +94,9 @@ export default function MoMoReturnPage() {
           {result
             ? (result.success && isDeposit
                 ? 'Thanh toán tiền cọc qua MoMo thành công! Đang chuyển về màn hình Trọ của bạn…'
-                : result.message)
+                : result.success && isWallet
+                  ? 'Nạp tiền vào tài khoản qua MoMo thành công! Số dư ví đã được cập nhật.'
+                  : result.message)
             : 'Đang xác minh giao dịch với máy chủ…'}
         </p>
 
@@ -100,7 +105,7 @@ export default function MoMoReturnPage() {
           className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{isDeposit ? 'Chuyển đến Trọ của bạn' : 'Quay lại hóa đơn'}</span>
+          <span>{isDeposit ? 'Chuyển đến Trọ của bạn' : isWallet ? 'Quay lại ví & hóa đơn' : 'Quay lại hóa đơn'}</span>
         </Link>
       </div>
     </main>

@@ -1,15 +1,46 @@
+import { useRef, useState } from 'react';
 import Modal from '../shared/Modal.jsx';
-import { UserCheck } from 'lucide-react';
-import { Building2 } from 'lucide-react';
-import { Home } from 'lucide-react';
+import CameraCaptureModal from '../shared/CameraCaptureModal.jsx';
+import { compressImageToDataUrl } from '../../shared/utils/image.js';
+import { AlertCircle, Building2, Camera, Home, ShieldCheck, Trash2, UploadCloud, UserCheck } from 'lucide-react';
 
 export default function ManualTenantModal({ calculateContractEnd, facilities, handleCreateTenant, handleManualRoomChange, manualHouseCode, manualVacantRooms, newTenant, rooms, setManualHouseCode, setNewTenant, setShowModal, showModal, staffManageableHouses, user }) {
-  return (<Modal isOpen={showModal} onClose={() => setShowModal(false)} maxWidth="max-w-xl">
-        <h2 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
+  const frontInputRef = useRef(null);
+  const backInputRef = useRef(null);
+  const [cameraSide, setCameraSide] = useState(null); // null | 'front' | 'back'
+  const [processingSide, setProcessingSide] = useState(null);
+  const [photoError, setPhotoError] = useState('');
+
+  const handleCccdFile = async (side, file) => {
+    if (!file) return;
+    setProcessingSide(side);
+    setPhotoError('');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 1024, 0.8);
+      setNewTenant((prev) => ({
+        ...prev,
+        [side === 'front' ? 'cccdFrontUrl' : 'cccdBackUrl']: dataUrl
+      }));
+    } catch (err) {
+      setPhotoError(err?.message || 'Không thể xử lý ảnh CCCD. Vui lòng chọn ảnh khác.');
+    } finally {
+      setProcessingSide(null);
+    }
+  };
+
+  const cccdSides = [
+    { key: 'front', label: 'Mặt trước CCCD *', field: 'cccdFrontUrl', ref: frontInputRef, testId: 'manual-cccd-front' },
+    { key: 'back', label: 'Mặt sau CCCD *', field: 'cccdBackUrl', ref: backInputRef, testId: 'manual-cccd-back' },
+  ];
+
+  return (
+    <>
+      <Modal isOpen={showModal} onClose={() => setShowModal(false)} maxWidth="max-w-2xl">
+        <h2 className="text-lg font-bold text-slate-900 mb-3 flex items-center gap-2">
           <UserCheck className="w-5 h-5 text-purple-600" />
           <span>Tiếp Nhận Khách Thuê Mới (Thủ Công)</span>
         </h2>
-        <form onSubmit={handleCreateTenant} className="space-y-3.5">
+        <form onSubmit={handleCreateTenant} className="space-y-3.5 max-h-[78vh] overflow-y-auto pr-1">
           <div>
             <label className="block text-xs font-bold text-slate-700 mb-1">Họ và tên khách</label>
             <input
@@ -56,6 +87,96 @@ export default function ManualTenantModal({ calculateContractEnd, facilities, ha
               onChange={(e) => setNewTenant({ ...newTenant, hometown: e.target.value })}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:bg-white focus:border-purple-500"
             />
+          </div>
+
+          {/* Ảnh CCCD 2 mặt bắt buộc để lưu hồ sơ & xuất PDF tạm trú */}
+          <div className="p-3.5 bg-indigo-50/50 border border-indigo-200 rounded-2xl space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-bold text-indigo-950 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                <span>Ảnh CCCD 2 Mặt (Bắt buộc để lưu hồ sơ &amp; xuất PDF tạm trú) *</span>
+              </span>
+            </div>
+
+            {photoError && (
+              <div role="alert" className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{photoError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {cccdSides.map((side) => {
+                const value = newTenant[side.field] || '';
+                const busy = processingSide === side.key;
+                return (
+                  <div key={side.key} className="bg-white border border-slate-200 rounded-xl p-2.5 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
+                      <span>{side.label}</span>
+                      {value && (
+                        <button
+                          type="button"
+                          onClick={() => setNewTenant((prev) => ({ ...prev, [side.field]: '' }))}
+                          className="inline-flex items-center gap-1 text-rose-600 hover:text-rose-800 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Xóa ảnh</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      ref={side.ref}
+                      type="file"
+                      accept="image/*"
+                      data-testid={side.testId}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (file) handleCccdFile(side.key, file);
+                      }}
+                    />
+
+                    {value ? (
+                      <img
+                        src={value}
+                        alt={side.label}
+                        className="w-full h-28 object-contain rounded-lg border border-slate-200 bg-slate-50"
+                      />
+                    ) : (
+                      <div className="h-24 rounded-lg border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center text-[11px] text-slate-400">
+                        Chưa tải ảnh {side.key === 'front' ? 'mặt trước' : 'mặt sau'}
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        disabled={Boolean(processingSide)}
+                        onClick={() => side.ref.current?.click()}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <UploadCloud className="w-3.5 h-3.5" />
+                        <span>{busy ? 'Đang xử lý…' : 'Tải ảnh'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(processingSide)}
+                        onClick={() => {
+                          setPhotoError('');
+                          setCameraSide(side.key);
+                        }}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Chụp ảnh</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {/* Phân bổ Cơ sở & Phòng thuê còn trống */}
@@ -182,17 +303,30 @@ export default function ManualTenantModal({ calculateContractEnd, facilities, ha
             <button
               type="button"
               onClick={() => setShowModal(false)}
-              className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors btn-press-ghost"
+              className="px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl transition-colors btn-press-ghost cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
-              className="px-5 py-2.5 text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl shadow-md shadow-purple-600/25 transition-all btn-press cursor-pointer"
+              disabled={Boolean(processingSide)}
+              className="px-5 py-2.5 text-xs font-bold bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white rounded-xl shadow-md shadow-purple-600/25 transition-all btn-press cursor-pointer disabled:opacity-50"
             >
               Lưu Khách Thuê Mới
             </button>
           </div>
         </form>
-      </Modal>);
+      </Modal>
+
+      <CameraCaptureModal
+        isOpen={Boolean(cameraSide)}
+        onClose={() => setCameraSide(null)}
+        onCapture={(file) => handleCccdFile(cameraSide, file)}
+        title={cameraSide === 'front' ? 'Chụp ảnh Mặt trước CCCD' : 'Chụp ảnh Mặt sau CCCD'}
+        subtitle="Đặt thẻ CCCD ngay ngắn trong khung hình rồi nhấn Chụp ảnh."
+        guideType="cccd"
+        fileNamePrefix={cameraSide === 'front' ? 'manual_cccd_front' : 'manual_cccd_back'}
+      />
+    </>
+  );
 }

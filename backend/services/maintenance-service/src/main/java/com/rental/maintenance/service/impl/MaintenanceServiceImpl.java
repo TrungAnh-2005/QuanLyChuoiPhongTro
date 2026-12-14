@@ -15,10 +15,12 @@ import com.rental.maintenance.exception.ResourceNotFoundException;
 import com.rental.maintenance.exception.BadRequestException;
 import com.rental.maintenance.publisher.MaintenanceEventPublisher;
 import com.rental.maintenance.repository.MaintenanceRepository;
+import com.rental.maintenance.service.MaintenanceNotificationDispatcher;
 import com.rental.maintenance.service.MaintenanceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import feign.FeignException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -46,6 +48,9 @@ public class MaintenanceServiceImpl implements MaintenanceService {
     private final RoomClient roomClient;
     private final PlatformTransactionManager transactionManager;
 
+    @Autowired(required = false)
+    private MaintenanceNotificationDispatcher notificationDispatcher;
+
     @Override
     public MaintenanceResponse createMaintenanceRequest(CreateMaintenanceRequest request) {
         boolean blocking = Boolean.TRUE.equals(request.getBlocksRental());
@@ -69,11 +74,15 @@ public class MaintenanceServiceImpl implements MaintenanceService {
 
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         if (!blocking) {
-            return transaction.execute(status -> {
-                MaintenanceRequest saved = maintenanceRepository.save(maintenanceRequest);
-                maintenanceEventPublisher.publishMaintenanceCreated(toEvent(saved));
-                return mapToResponse(saved);
+            MaintenanceRequest saved = transaction.execute(status -> {
+                MaintenanceRequest persisted = maintenanceRepository.save(maintenanceRequest);
+                maintenanceEventPublisher.publishMaintenanceCreated(toEvent(persisted));
+                return persisted;
             });
+            if (notificationDispatcher != null && saved != null) {
+                notificationDispatcher.notifyCreated(saved);
+            }
+            return mapToResponse(saved);
         }
 
         // Commit the audit before the remote claim so even an ambiguous timeout has a recoverable ticket.
@@ -102,6 +111,9 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             throw remoteFailure(failure, "Could not start maintenance; retained ticket " + savedRequest.getId());
         }
 
+        if (notificationDispatcher != null) {
+            notificationDispatcher.notifyCreated(savedRequest);
+        }
         return mapToResponse(savedRequest);
     }
 
@@ -200,6 +212,7 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             }
         }
 
+        MaintenanceStatus previousStatus = maintenanceRequest.getStatus();
         maintenanceRequest.setStatus(request.getStatus());
 
         applyMetadata(maintenanceRequest, request);
@@ -209,6 +222,10 @@ public class MaintenanceServiceImpl implements MaintenanceService {
         }
 
         MaintenanceRequest updated = maintenanceRepository.save(maintenanceRequest);
+
+        if (previousStatus != updated.getStatus() && notificationDispatcher != null) {
+            dispatchStatusUpdateAfterCommit(updated, previousStatus);
+        }
 
         if (updated.getStatus() == MaintenanceStatus.COMPLETED || updated.getStatus() == MaintenanceStatus.RESOLVED) {
             MaintenanceEventDTO event = MaintenanceEventDTO.builder()
@@ -306,6 +323,19 @@ public class MaintenanceServiceImpl implements MaintenanceService {
             });
         } else {
             publish.run();
+        }
+    }
+
+    private void dispatchStatusUpdateAfterCommit(MaintenanceRequest updated, MaintenanceStatus previousStatus) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    notificationDispatcher.notifyStatusUpdated(updated, previousStatus);
+                }
+            });
+        } else {
+            notificationDispatcher.notifyStatusUpdated(updated, previousStatus);
         }
     }
 

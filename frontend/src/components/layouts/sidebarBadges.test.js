@@ -163,3 +163,39 @@ test('roommate sidebar badges count unpaid invoices linked to their active share
     '/invoices': { count: 1, tone: 'rose' },
   });
 });
+
+test('checkout waiting roommate vote counts for roommates but not the contract holder who submitted it', () => {
+  const sharedCheckout = {
+    id: 50,
+    type: 'CHECKOUT',
+    tenantId: 201,
+    contractId: 301,
+    targetRoomId: 101,
+    targetRoom: 'P.101',
+    status: 'WAITING_ROOMMATES',
+    roommateVotes: [],
+  };
+
+  const holderBadges = getSidebarBadges({
+    role: 'TENANT',
+    user: { id: 10, role: 'TENANT', fullName: 'Holder' },
+    residency: {
+      currentTenant: { id: 201, fullName: 'Holder' },
+      activeContracts: [{ id: 301, roomId: 101, roomNumber: 'P.101', tenantId: 201, status: 'ACTIVE' }],
+    },
+    data: { roomRequests: [sharedCheckout] },
+  });
+
+  const roommateBadges = getSidebarBadges({
+    role: 'TENANT',
+    user: { id: 12, role: 'TENANT', fullName: 'Roommate' },
+    residency: {
+      currentTenant: { id: 202, fullName: 'Roommate' },
+      activeContracts: [{ id: 301, roomId: 101, roomNumber: 'P.101', tenantId: 201, status: 'ACTIVE' }],
+    },
+    data: { roomRequests: [sharedCheckout] },
+  });
+
+  assert.equal(holderBadges['/'], undefined);
+  assert.deepEqual(roommateBadges['/'], { count: 1, tone: 'purple' });
+});

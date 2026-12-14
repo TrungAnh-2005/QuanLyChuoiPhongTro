@@ -53,6 +53,15 @@ public class MeterDispute {
     @Column(name = "resolution_notes", columnDefinition = "TEXT")
     private String resolutionNotes;
 
+    @Column(name = "adjusted_reading", precision = 12, scale = 2)
+    private BigDecimal adjustedReading;
+
+    @Column(name = "refund_amount", precision = 15, scale = 2)
+    private BigDecimal refundAmount;
+
+    @Column(name = "refund_reference", length = 50)
+    private String refundReference;
+
     @Column(name = "resolved_at")
     private LocalDateTime resolvedAt;
 

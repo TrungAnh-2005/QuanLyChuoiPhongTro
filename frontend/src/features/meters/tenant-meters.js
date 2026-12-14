@@ -138,7 +138,48 @@ export function resolveReadingConfirmation(reading, now = new Date()) {
   };
 }
 
-function resolvePeriodConfirmation(readings, now) {
+function buildPeriodDisputeState(meterDisputes = [], roomId, monthKey) {
+  const periodDisputes = (meterDisputes || [])
+    .filter(
+      dispute =>
+        sameId(dispute?.roomId, roomId)
+        && extractMonthKey(dispute?.recordedPeriod) === monthKey
+    )
+    .sort((left, right) => Number(right?.id ?? 0) - Number(left?.id ?? 0));
+
+  const latestDispute = periodDisputes[0] || null;
+  const resolvedDisputes = periodDisputes.filter(
+    dispute => String(dispute?.status || '').toUpperCase() === 'RESOLVED'
+  );
+  const pendingDisputes = periodDisputes.filter(
+    dispute => String(dispute?.status || '').toUpperCase() === 'PENDING'
+  );
+  const rejectedDisputes = periodDisputes.filter(
+    dispute => String(dispute?.status || '').toUpperCase() === 'REJECTED'
+  );
+
+  const hasResolvedDispute = resolvedDisputes.length > 0;
+  const hasPendingDispute = !hasResolvedDispute && pendingDisputes.length > 0;
+  const hasRejectedDispute = !hasResolvedDispute && !hasPendingDispute && rejectedDisputes.length > 0;
+
+  return {
+    latestDispute,
+    latestResolvedDispute: resolvedDisputes[0] || null,
+    latestRejectedDispute: rejectedDisputes[0] || null,
+    hasResolvedDispute,
+    hasPendingDispute,
+    hasRejectedDispute,
+  };
+}
+
+function resolvePeriodConfirmation(readings, now, disputeState = {}) {
+  const {
+    hasResolvedDispute = false,
+    hasPendingDispute = false,
+    hasRejectedDispute = false,
+    latestResolvedDispute = null,
+  } = disputeState;
+
   const items = readings.map(r => resolveReadingConfirmation(r, now)).filter(Boolean);
   if (items.length === 0) {
     return {
@@ -146,7 +187,55 @@ function resolvePeriodConfirmation(readings, now) {
       needsConfirmation: false,
       confirmedAt: null,
       autoConfirmAt: null,
+      confirmedByDispute: false,
+      hasPendingDispute: false,
+      hasResolvedDispute: false,
+      hasRejectedDispute: false,
       confirmationText: 'Chưa có dữ liệu',
+    };
+  }
+
+  const latestConfirmedAt = items
+    .map(item => item.confirmedAt)
+    .filter(Boolean)
+    .sort((a, b) => b.getTime() - a.getTime())[0] || null;
+  const latestDeadline = items
+    .map(item => item.autoConfirmAt)
+    .filter(Boolean)
+    .sort((a, b) => b.getTime() - a.getTime())[0] || null;
+
+  if (hasResolvedDispute) {
+    const resolvedAt = parseDateTime(latestResolvedDispute?.resolvedAt || latestResolvedDispute?.updatedAt);
+    const effectiveConfirmedAt = latestConfirmedAt || resolvedAt;
+    return {
+      confirmationStatus: 'CONFIRMED',
+      needsConfirmation: false,
+      confirmedAt: effectiveConfirmedAt ? effectiveConfirmedAt.toISOString() : null,
+      autoConfirmAt: latestDeadline ? latestDeadline.toISOString() : null,
+      confirmedByDispute: true,
+      hasPendingDispute: false,
+      hasResolvedDispute: true,
+      hasRejectedDispute: false,
+      confirmationText: 'Đã xác nhận',
+    };
+  }
+
+  const hasRawPending = readings.some(r => !r?.confirmationStatus || r.confirmationStatus === 'PENDING');
+  if (hasPendingDispute && hasRawPending) {
+    const earliestDeadline = readings
+      .map(resolveReadingDeadline)
+      .filter(Boolean)
+      .sort((a, b) => a.getTime() - b.getTime())[0] || null;
+    return {
+      confirmationStatus: 'DISPUTING',
+      needsConfirmation: false,
+      confirmedAt: null,
+      autoConfirmAt: earliestDeadline ? earliestDeadline.toISOString() : null,
+      confirmedByDispute: false,
+      hasPendingDispute: true,
+      hasResolvedDispute: false,
+      hasRejectedDispute: false,
+      confirmationText: 'Đang khiếu nại',
     };
   }
 
@@ -161,18 +250,13 @@ function resolvePeriodConfirmation(readings, now) {
       needsConfirmation: true,
       confirmedAt: null,
       autoConfirmAt: earliestDeadline ? earliestDeadline.toISOString() : null,
+      confirmedByDispute: false,
+      hasPendingDispute: false,
+      hasResolvedDispute: false,
+      hasRejectedDispute,
       confirmationText: 'Chờ xác nhận',
     };
   }
-
-  const latestConfirmedAt = items
-    .map(item => item.confirmedAt)
-    .filter(Boolean)
-    .sort((a, b) => b.getTime() - a.getTime())[0] || null;
-  const latestDeadline = items
-    .map(item => item.autoConfirmAt)
-    .filter(Boolean)
-    .sort((a, b) => b.getTime() - a.getTime())[0] || null;
 
   if (items.some(item => item.status === 'CONFIRMED')) {
     return {
@@ -180,6 +264,10 @@ function resolvePeriodConfirmation(readings, now) {
       needsConfirmation: false,
       confirmedAt: latestConfirmedAt ? latestConfirmedAt.toISOString() : null,
       autoConfirmAt: latestDeadline ? latestDeadline.toISOString() : null,
+      confirmedByDispute: false,
+      hasPendingDispute: false,
+      hasResolvedDispute: false,
+      hasRejectedDispute: false,
       confirmationText: 'Đã xác nhận',
     };
   }
@@ -189,6 +277,10 @@ function resolvePeriodConfirmation(readings, now) {
     needsConfirmation: false,
     confirmedAt: latestConfirmedAt ? latestConfirmedAt.toISOString() : null,
     autoConfirmAt: latestDeadline ? latestDeadline.toISOString() : null,
+    confirmedByDispute: false,
+    hasPendingDispute: false,
+    hasResolvedDispute: false,
+    hasRejectedDispute: false,
     confirmationText: 'Tự động xác nhận (24h)',
   };
 }
@@ -220,6 +312,7 @@ export function selectTenantMeterHistory({
   room,
   readings = [],
   invoices = [],
+  meterDisputes = [],
   billingMonth = '',
   utilityPrices = { elecPrice: 3500, waterPrice: 25000 },
   now = new Date(),
@@ -280,7 +373,8 @@ export function selectTenantMeterHistory({
       const totalUtilityCost = elecCost + waterCost;
       const matchedInvoice = pickBestInvoice(invoices, room.id, monthKey);
       const { paid, statusTone, statusText } = resolvePeriodStatus(matchedInvoice, recorded);
-      const confirmation = resolvePeriodConfirmation([electricity, water].filter(Boolean), now);
+      const disputeState = buildPeriodDisputeState(meterDisputes, room.id, monthKey);
+      const confirmation = resolvePeriodConfirmation([electricity, water].filter(Boolean), now, disputeState);
 
       return {
         id: `meter-${monthKey}-${room.id}`,
@@ -313,12 +407,13 @@ export function selectTenantMeterHistory({
         invoiceStatus: matchedInvoice?.status || null,
         statusTone,
         statusText,
+        latestDispute: disputeState.latestDispute,
         ...confirmation,
       };
     });
 }
 
-export function countPendingMeterConfirmations({ activeContracts = [], readings = [], now = new Date() } = {}) {
+export function countPendingMeterConfirmations({ activeContracts = [], readings = [], meterDisputes = [], now = new Date() } = {}) {
   const roomIds = new Set(
     (activeContracts || []).map(contract => contract?.roomId).filter(id => id != null).map(String)
   );
@@ -326,7 +421,7 @@ export function countPendingMeterConfirmations({ activeContracts = [], readings 
 
   let total = 0;
   for (const roomId of roomIds) {
-    const history = selectTenantMeterHistory({ room: { id: roomId }, readings, now });
+    const history = selectTenantMeterHistory({ room: { id: roomId }, readings, meterDisputes, now });
     total += history.filter(item => item.needsConfirmation).length;
   }
   return total;

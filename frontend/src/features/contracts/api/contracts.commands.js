@@ -1,4 +1,5 @@
 import { selectTenantResidency } from '../../tenants/tenant-residency.js';
+import { findPendingCheckoutRequest } from '../checkout.rules.js';
 
 // Commands consume current state through the app's composition boundary.
 export function createContractsCommands({ api, create, data, find, findRoommateSponsor, isoDate, missingSponsorMessage, normalizeGender, patch, refreshData, remove, request, room, tenantId, user, view }) {
@@ -38,11 +39,10 @@ submitCheckoutRequest: input => {
       const contract = view.contracts.find(c => c.roomId === target.id && c.tenantId === ownerId && c.status === 'ACTIVE'
         && (!input.contractId || c.id === input.contractId));
       if (!contract) throw new Error('Không tìm thấy hợp đồng đang thuê của người đại diện phòng');
-      const closedCheckoutStatuses = new Set(['REJECTED', 'CANCELLED', 'COMPLETED', 'SETTLED']);
-      const existing = view.roomRequests.find(q => ['CHECKOUT', 'RETURN'].includes(q.type)
-        && !closedCheckoutStatuses.has(q.status)
-        && (String(q.contractId) === String(contract.id)
-          || (String(q.targetRoomId) === String(target.id) && String(q.tenantId) === String(ownerId))));
+      const existing = findPendingCheckoutRequest(view.roomRequests, {
+        contractId: contract.id,
+        roomId: target.id,
+      });
       if (existing) throw new Error('Bạn đã có đơn trả phòng đang chờ xử lý cho phòng này. Chỉ được nộp 1 đơn.');
       return create('roomRequests', {
         type: 'CHECKOUT', tenantId: ownerId, targetRoomId: target.id, contractId: contract.id,
@@ -79,6 +79,18 @@ submitCheckoutRequest: input => {
       if (!contract) throw new Error('Không tìm thấy hợp đồng đang thuê của bạn');
       return request('post', `/contracts/${contract.id}/leave`, { tenantId: currentTenant.id, successorTenantId: input.successorTenantId || null, reason: input.reason || '' });
     },
+    respondContractTransfer: (requestId, approved, reason = '') =>
+      request('post', `/contracts/requests/${requestId}/transfer-response`, { approved: Boolean(approved), reason: reason || '' }),
+    cancelContractTransfer: requestId =>
+      request('post', `/contracts/requests/${requestId}/transfer-cancel`, {}),
+    forceCheckoutRoom: (contractId, input = {}) =>
+      request('post', `/contracts/${contractId}/force-checkout`, {
+        tenantId: input.tenantId,
+        reason: input.reason || '',
+        bankAccount: input.bankAccount,
+        bankName: input.bankName,
+        accountHolder: input.accountHolder,
+      }),
     signContractElectronically: id => request('post', `/contracts/${find(view.contracts, id).id}/sign`, {}),
     payDepositAndSignContract: (id, options = {}) => request('post', `/contracts/${find(view.contracts, id).id}/confirm-deposit`, options)
   };

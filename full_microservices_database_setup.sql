@@ -675,7 +675,7 @@ CREATE TABLE `maintenance_requests` (
     `category` VARCHAR(50) NOT NULL COMMENT 'Phân loại: WATER (Nước), ELECTRICITY (Điện), FURNITURE (Nội thất), APPLIANCE (Thiết bị), OTHER',
     `title` VARCHAR(255) NOT NULL COMMENT 'Tiêu đề ngắn gọn: Hỏng vòi sen nhà tắm...',
     `description` TEXT NULL COMMENT 'Mô tả chi tiết tình trạng hư hại',
-    `image_url` VARCHAR(500) NULL COMMENT 'Ảnh chụp hiện trường từ camera cư dân',
+    `image_url` LONGTEXT NULL COMMENT 'Ảnh chụp hiện trường từ camera cư dân',
     `priority` VARCHAR(20) NOT NULL DEFAULT 'MEDIUM' COMMENT 'Mức ưu tiên: LOW, MEDIUM, HIGH, URGENT',
     `status` VARCHAR(20) NOT NULL DEFAULT 'PENDING' COMMENT 'Trạng thái: PENDING (Chờ tiếp nhận), IN_PROGRESS (Đang sửa), RESOLVED (Đã sửa xong), CANCELLED',
     `cost` DECIMAL(15,2) NOT NULL DEFAULT 0 COMMENT 'Chi phí sửa chữa thực tế phát sinh',

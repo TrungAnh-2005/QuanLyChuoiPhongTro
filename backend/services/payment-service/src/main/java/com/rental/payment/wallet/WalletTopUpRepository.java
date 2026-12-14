@@ -14,6 +14,8 @@ import java.util.UUID;
 public interface WalletTopUpRepository extends JpaRepository<WalletTopUp, UUID> {
     Optional<WalletTopUp> findByIdAndUserId(UUID id, long userId);
 
+    Optional<WalletTopUp> findByReference(String reference);
+
     List<WalletTopUp> findByUserIdAndConfirmedAtIsNullOrderByCreatedAtDesc(long userId);
 
     List<WalletTopUp> findTop10ByUserIdAndConfirmedAtIsNotNullOrderByConfirmedAtDesc(long userId);

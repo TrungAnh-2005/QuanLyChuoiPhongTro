@@ -161,3 +161,77 @@ test('meter readings require tenant confirmation within 24h and auto-confirm aft
     ['2026-12']
   );
 });
+
+test('dispute lifecycle syncs confirmation state across pending, rejected, and resolved', () => {
+  const room = { id: 332, number: '101' };
+  const now = new Date('2027-01-01T12:00:00Z');
+  const readings = [
+    {
+      id: 40,
+      roomId: 332,
+      meterType: 'ELECTRICITY',
+      oldReading: 100,
+      newReading: 110,
+      readingDate: '2027-01-01',
+      unitPrice: 3500,
+      confirmationStatus: 'PENDING',
+      createdAt: '2027-01-01T08:00:00Z',
+    },
+    {
+      id: 41,
+      roomId: 332,
+      meterType: 'WATER',
+      oldReading: 10,
+      newReading: 15,
+      readingDate: '2027-01-01',
+      unitPrice: 25000,
+      confirmationStatus: 'PENDING',
+      createdAt: '2027-01-01T08:00:00Z',
+    },
+  ];
+
+  // Pending dispute pauses confirmation & hides confirm/dispute actions
+  const [disputing] = selectTenantMeterHistory({
+    room,
+    readings,
+    meterDisputes: [{ id: 1, roomId: 332, recordedPeriod: '2027-01', status: 'PENDING' }],
+    now,
+  });
+  assert.equal(disputing.confirmationStatus, 'DISPUTING');
+  assert.equal(disputing.needsConfirmation, false);
+  assert.equal(disputing.hasPendingDispute, true);
+  assert.equal(
+    countPendingMeterConfirmations({
+      activeContracts: [{ roomId: 332 }],
+      readings,
+      meterDisputes: [{ id: 1, roomId: 332, recordedPeriod: '2027-01', status: 'PENDING' }],
+      now,
+    }),
+    0
+  );
+
+  // Rejected dispute returns to PENDING with hasRejectedDispute=true so tenant can confirm or re-dispute
+  const [rejected] = selectTenantMeterHistory({
+    room,
+    readings,
+    meterDisputes: [{ id: 1, roomId: 332, recordedPeriod: '2027-01', status: 'REJECTED', resolutionNotes: 'Ảnh mờ' }],
+    now,
+  });
+  assert.equal(rejected.confirmationStatus, 'PENDING');
+  assert.equal(rejected.needsConfirmation, true);
+  assert.equal(rejected.hasRejectedDispute, true);
+
+  // Resolved dispute marks the whole period CONFIRMED (even if sibling reading hadn't synced yet)
+  const [resolved] = selectTenantMeterHistory({
+    room,
+    readings,
+    meterDisputes: [
+      { id: 1, roomId: 332, recordedPeriod: '2027-01', status: 'REJECTED' },
+      { id: 2, roomId: 332, recordedPeriod: '2027-01', status: 'RESOLVED', resolvedAt: '2027-01-01T10:00:00Z' },
+    ],
+    now,
+  });
+  assert.equal(resolved.confirmationStatus, 'CONFIRMED');
+  assert.equal(resolved.needsConfirmation, false);
+  assert.equal(resolved.confirmedByDispute, true);
+});

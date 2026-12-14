@@ -25,6 +25,7 @@ export default function StaffMaintenancePage() {
     tickets = [],
     meterDisputes = [],
     rooms = [],
+    tenants = [],
     createTicket,
     updateTicketStatus,
     resolveMeterDispute,
@@ -51,6 +52,7 @@ export default function StaffMaintenancePage() {
   const [assignModal, setAssignModal] = useState(null);
   const [selectedPhoto, setSelectedPhoto] = useState(null);
   const [disputeNotes, setDisputeNotes] = useState({});
+  const [disputeReadings, setDisputeReadings] = useState({});
   const [busyDisputeId, setBusyDisputeId] = useState(null);
   const [disputeActionError, setDisputeActionError] = useState('');
   const [newTicket, setNewTicket] = useState(DEFAULT_TICKET);
@@ -82,8 +84,9 @@ export default function StaffMaintenancePage() {
       meterDisputes: meterDisputes.filter((d) => belongsToStaff(d)),
       rooms,
       boardingHouses: apiBoardingHouses,
+      tenants,
     });
-  }, [tickets, meterDisputes, staffHouseCodes, rooms, isAdmin, apiBoardingHouses]);
+  }, [tickets, meterDisputes, staffHouseCodes, rooms, isAdmin, apiBoardingHouses, tenants]);
 
   const handleCreateTicket = async (e) => {
     try {
@@ -140,7 +143,10 @@ export default function StaffMaintenancePage() {
     setBusyDisputeId(ticket.disputeId);
     setDisputeActionError('');
     try {
-      await resolveMeterDispute(ticket.disputeId, status, disputeNotes[ticket.disputeId] || '');
+      const adjustedVal = status === 'RESOLVED'
+        ? (disputeReadings[ticket.disputeId] ?? ticket.reportedReading)
+        : null;
+      await resolveMeterDispute(ticket.disputeId, status, disputeNotes[ticket.disputeId] || '', adjustedVal);
     } catch (error) {
       setDisputeActionError(error.message || 'Không thể cập nhật khiếu nại chỉ số.');
     } finally {
@@ -203,10 +209,29 @@ export default function StaffMaintenancePage() {
               )}
               {ticket.status === 'PENDING' ? (
                 <>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Chỉ số sau đối soát ({ticket.category === 'ELECTRICITY' ? 'kWh' : 'm³'})
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      aria-label="Chỉ số sau đối soát"
+                      value={disputeReadings[ticket.disputeId] ?? ticket.reportedReading ?? ticket.systemReading ?? ''}
+                      onChange={(event) => setDisputeReadings((current) => ({ ...current, [ticket.disputeId]: event.target.value }))}
+                      onClick={(event) => event.stopPropagation()}
+                      className="w-full rounded-xl border border-amber-300 bg-amber-50/40 px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:border-purple-500 focus:bg-white focus:outline-none"
+                    />
+                    <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                      Khi bấm <strong>Xác nhận &amp; Điều chỉnh</strong>, hệ thống tự cập nhật chỉ số công tơ, tính lại hóa đơn và hoàn tiền thừa vào Ví Cư Dân nếu đã thu tiền.
+                    </p>
+                  </div>
                   <input
                     aria-label="Ghi chú xử lý khiếu nại"
                     value={disputeNotes[ticket.disputeId] || ''}
                     onChange={(event) => setDisputeNotes((current) => ({ ...current, [ticket.disputeId]: event.target.value }))}
+                    onClick={(event) => event.stopPropagation()}
                     placeholder="Ghi chú xử lý"
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-purple-500 focus:outline-none"
                   />
@@ -218,7 +243,7 @@ export default function StaffMaintenancePage() {
                       onClick={(event) => { event.stopPropagation(); handleResolveDispute(ticket, 'RESOLVED'); }}
                       className="rounded-xl bg-purple-600 px-3 py-2 font-bold text-white hover:bg-purple-700 disabled:opacity-50 cursor-pointer"
                     >
-                      {busyDisputeId === ticket.disputeId ? 'Đang lưu…' : 'Đã xử lý'}
+                      {busyDisputeId === ticket.disputeId ? 'Đang lưu…' : 'Xác nhận & Điều chỉnh'}
                     </button>
                     <button
                       type="button"
@@ -231,9 +256,30 @@ export default function StaffMaintenancePage() {
                   </div>
                 </>
               ) : (
-                <p className="text-sm font-semibold text-slate-600">
-                  Khiếu nại này đã được {ticket.status === 'REJECTED' ? 'từ chối' : 'xử lý'}.
-                </p>
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-slate-600">
+                    Khiếu nại này đã được {ticket.status === 'REJECTED' ? 'từ chối' : 'xử lý'}.
+                  </p>
+                  {ticket.status === 'RESOLVED' && (ticket.adjustedReading != null || Number(ticket.refundAmount) > 0) && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900 space-y-1">
+                      {ticket.adjustedReading != null && (
+                        <div className="flex items-center justify-between">
+                          <span>Chỉ số sau điều chỉnh:</span>
+                          <strong className="font-mono">{Number(ticket.adjustedReading)}</strong>
+                        </div>
+                      )}
+                      {Number(ticket.refundAmount) > 0 && (
+                        <div className="flex items-center justify-between">
+                          <span>Hoàn tiền vào Ví Cư Dân:</span>
+                          <strong className="font-mono text-emerald-700">
+                            +{Number(ticket.refundAmount).toLocaleString('vi-VN')} đ
+                            {ticket.refundReference ? ` (${ticket.refundReference})` : ''}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           ) : (

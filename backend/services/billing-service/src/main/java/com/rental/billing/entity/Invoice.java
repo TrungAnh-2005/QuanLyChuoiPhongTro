@@ -86,6 +86,21 @@ public class Invoice {
     @Column(name = "due_date")
     private LocalDate dueDate;
 
+    @Column(name = "paid_by_user_id")
+    private Long paidByUserId;
+
+    @Column(name = "paid_by_name", length = 150)
+    private String paidByName;
+
+    @Column(name = "payment_method", length = 40)
+    private String paymentMethod;
+
+    @Column(name = "transaction_code", length = 100)
+    private String transactionCode;
+
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
+
     @OneToMany(mappedBy = "invoice", cascade = CascadeType.ALL, orphanRemoval = true)
     @Builder.Default
     private List<InvoiceItem> items = new ArrayList<>();

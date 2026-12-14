@@ -29,6 +29,8 @@ import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.client.RestTemplate;
@@ -85,6 +87,15 @@ public class ContractWorkflowController {
 
         if ("APPROVED".equals(request.getStatus()) && !"CHECKOUT".equals(request.getType())) {
             return Map.of("success", true, "data", id);
+        }
+        if ("WAITING_ROOMMATES".equals(request.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "ROOMMATE".equals(request.getType())
+                            ? "Phòng chưa hoàn tất biểu quyết tán thành của các thành viên"
+                            : "Phòng chưa hoàn tất biểu quyết trả phòng của các thành viên");
+        }
+        if ("REJECTED".equals(request.getStatus()) || "CANCELLED".equals(request.getStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Yêu cầu đã bị từ chối hoặc đã hủy");
         }
         if (!"PENDING".equals(request.getStatus())
                 && !"ROOMMATES_APPROVED".equals(request.getStatus())
@@ -303,14 +314,33 @@ public class ContractWorkflowController {
         List<TenantClient.Member> allMembers = fetchMembersSafely();
         Set<Long> residentTenantIds = resolveActiveResidentTenantIds(activeContract, allMembers);
         Map<Long, TenantDto> tenantsById = resolveTenantsById();
-        Set<Long> residentUserIds = residentTenantIds.stream()
+        boolean isCheckout = "CHECKOUT".equals(request.getType()) || "RETURN".equals(request.getType());
+        final Long requestTenantId = request.getTenantId();
+        Set<Long> eligibleTenantIds = isCheckout
+                ? residentTenantIds.stream()
+                        .filter(tid -> !Objects.equals(tid, requestTenantId))
+                        .collect(Collectors.toCollection(LinkedHashSet::new))
+                : residentTenantIds;
+        if (isCheckout && requestTenantId != null) {
+            TenantDto holder = tenantsById.get(requestTenantId);
+            if (holder != null && Objects.equals(holder.getUserId(), userId)) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                        "Người đại diện tạo đơn trả phòng không cần biểu quyết lại");
+            }
+        }
+        Set<Long> eligibleUserIds = eligibleTenantIds.stream()
                 .map(tenantsById::get)
                 .filter(Objects::nonNull)
                 .map(TenantDto::getUserId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
-        if (!residentUserIds.isEmpty() && !residentUserIds.contains(userId)) {
+        if (!eligibleUserIds.isEmpty() && !eligibleUserIds.contains(userId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Chỉ thành viên đang ở trong phòng mới có quyền biểu quyết");
+        }
+
+        List<RoomRequestVote> existingVotes = roomRequestVoteRepository.findByRequestId(id);
+        if (existingVotes.stream().anyMatch(v -> Objects.equals(v.getUserId(), userId))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Bạn đã biểu quyết cho yêu cầu này rồi");
         }
 
         Boolean approved = Boolean.TRUE.equals(body.get("approved"));
@@ -323,27 +353,36 @@ public class ContractWorkflowController {
 
         List<RoomRequestVote> allVotes = roomRequestVoteRepository.findByRequestId(id);
         RoomDto room = fetchRoomSafely(request.getTargetRoomId());
+        Set<Long> residentSnapshot = new LinkedHashSet<>(residentTenantIds);
         if (!approved) {
             request.setStatus("REJECTED");
             request.setReviewedAt(LocalDateTime.now());
             request = roomRequestRepository.save(request);
             RoomRequest rejectedReq = request;
-            CompletableFuture.runAsync(() -> notifyApplicantRoommateOutcome(rejectedReq, activeContract, room, false));
+            if (isCheckout) {
+                runAfterCommitOrAsync(() -> notifyCheckoutVoteRejected(rejectedReq, residentSnapshot, userId, room));
+            } else {
+                runAfterCommitOrAsync(() -> notifyApplicantRoommateOutcome(rejectedReq, activeContract, room, false));
+            }
         } else {
             Set<Long> approvedUserIds = allVotes.stream()
                     .filter(v -> Boolean.TRUE.equals(v.getApproved()))
                     .map(RoomRequestVote::getUserId)
                     .filter(Objects::nonNull)
                     .collect(Collectors.toSet());
-            boolean unanimous = !residentUserIds.isEmpty() && residentUserIds.stream().allMatch(approvedUserIds::contains);
+            boolean unanimous = !eligibleUserIds.isEmpty() && eligibleUserIds.stream().allMatch(approvedUserIds::contains);
             if (unanimous) {
                 request.setStatus("ROOMMATES_APPROVED");
                 request = roomRequestRepository.save(request);
                 RoomRequest readyReq = request;
-                CompletableFuture.runAsync(() -> notifyLandlordAndApplicantRoommatesApproved(readyReq, room));
+                if (isCheckout) {
+                    runAfterCommitOrAsync(() -> notifyLandlordAndRoomCheckoutApproved(readyReq, residentSnapshot, room));
+                } else {
+                    runAfterCommitOrAsync(() -> notifyLandlordAndApplicantRoommatesApproved(readyReq, room));
+                }
             }
         }
-        enrichVoteState(request, allVotes, residentTenantIds.size());
+        enrichVoteState(request, allVotes, eligibleTenantIds.size());
         return Map.of("success", true, "data", request);
     }
 
@@ -430,10 +469,11 @@ public class ContractWorkflowController {
         List<RoomRequestVote> votes = roomRequestVoteRepository.findAll();
         Map<Long, List<RoomRequestVote>> votesByReq = votes.stream()
                 .collect(Collectors.groupingBy(RoomRequestVote::getRequestId));
-        boolean hasRoommateReq = list.stream().anyMatch(r -> "ROOMMATE".equals(r.getType()));
+        boolean hasVoteTrackedReq = list.stream().anyMatch(r ->
+                "ROOMMATE".equals(r.getType()) || "CHECKOUT".equals(r.getType()) || "RETURN".equals(r.getType()));
         Map<Long, Contract> contractsById = new HashMap<>();
         List<TenantClient.Member> allMembers = List.of();
-        if (hasRoommateReq) {
+        if (hasVoteTrackedReq) {
             allMembers = fetchMembersSafely();
             for (Contract c : contractRepository.findByStatus(ContractStatus.ACTIVE)) {
                 contractsById.put(c.getId(), c);
@@ -442,10 +482,16 @@ public class ContractWorkflowController {
         for (RoomRequest req : list) {
             List<RoomRequestVote> reqVotes = votesByReq.getOrDefault(req.getId(), List.of());
             int required = 0;
-            if ("ROOMMATE".equals(req.getType()) && req.getContractId() != null) {
+            if (req.getContractId() != null) {
                 Contract c = contractsById.get(req.getContractId());
                 if (c != null) {
-                    required = resolveActiveResidentTenantIds(c, allMembers).size();
+                    if ("ROOMMATE".equals(req.getType())) {
+                        required = resolveActiveResidentTenantIds(c, allMembers).size();
+                    } else if ("CHECKOUT".equals(req.getType()) || "RETURN".equals(req.getType())) {
+                        required = (int) resolveActiveResidentTenantIds(c, allMembers).stream()
+                                .filter(tid -> !Objects.equals(tid, req.getTenantId()))
+                                .count();
+                    }
                 }
             }
             enrichVoteState(req, reqVotes, required);
@@ -513,8 +559,9 @@ public class ContractWorkflowController {
             }
             var existing = roomRequestRepository.findByTenantId(req.tenantId()).stream()
                     .filter(q -> ("CHECKOUT".equals(q.getType()) || "RETURN".equals(q.getType()))
-                            && (req.contractId().equals(q.getContractId())
-                                    || req.targetRoomId().equals(q.getTargetRoomId()))
+                            && (q.getContractId() != null
+                                    ? req.contractId().equals(q.getContractId())
+                                    : req.targetRoomId().equals(q.getTargetRoomId()))
                             && !"REJECTED".equals(q.getStatus()) && !"CANCELLED".equals(q.getStatus())
                             && !"COMPLETED".equals(q.getStatus()) && !"SETTLED".equals(q.getStatus()))
                     .findFirst();
@@ -522,8 +569,42 @@ public class ContractWorkflowController {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "Bạn đã có đơn trả phòng đang chờ xử lý cho phòng này. Chỉ được nộp 1 đơn.");
             }
+            Set<Long> checkoutTenantIds = resolveActiveResidentTenantIds(contract, fetchMembersSafely());
+            if (PersonalLeaveController.hasUnpaidRoomInvoice(billing, contract.getRoomId(), checkoutTenantIds)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Phòng còn hóa đơn chưa thanh toán. Vui lòng thanh toán toàn bộ hóa đơn trước khi trả phòng");
+            }
             LocalDate date = req.moveOutDate() != null ? req.moveOutDate() : LocalDate.now();
             forfeitDeposit = contract.getEndDate() != null && date.isBefore(contract.getEndDate());
+            Set<Long> otherRoommateTenantIds = checkoutTenantIds.stream()
+                    .filter(tid -> !Objects.equals(tid, req.tenantId()))
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            boolean requiresRoommateVote = !otherRoommateTenantIds.isEmpty();
+            RoomRequest pendingCheckout = RoomRequest.builder()
+                    .type("CHECKOUT")
+                    .contractId(req.contractId())
+                    .tenantId(req.tenantId())
+                    .targetRoomId(req.targetRoomId())
+                    .currentRoomId(req.currentRoomId())
+                    .durationMonths(req.durationMonths())
+                    .note(req.note())
+                    .moveOutDate(req.moveOutDate())
+                    .bankAccount(req.bankAccount())
+                    .bankName(req.bankName())
+                    .accountHolder(req.accountHolder())
+                    .forfeitDeposit(Boolean.TRUE.equals(forfeitDeposit))
+                    .status(requiresRoommateVote ? "WAITING_ROOMMATES" : "PENDING")
+                    .build();
+            RoomRequest saved = roomRequestRepository.save(pendingCheckout);
+            enrichVoteState(saved, List.of(), otherRoommateTenantIds.size());
+            RoomDto room = fetchRoomSafely(req.targetRoomId());
+            if (requiresRoommateVote) {
+                Set<Long> roommateSnapshot = new LinkedHashSet<>(otherRoommateTenantIds);
+                runAfterCommitOrAsync(() -> notifyRoommatesCheckoutVote(saved, roommateSnapshot, room));
+            } else {
+                runAfterCommitOrAsync(() -> notifyLandlordCheckoutReady(saved, room));
+            }
+            return Map.of("success", true, "data", saved);
         } else if ("ROOMMATE".equals(type)) {
             Contract activeContract = resolveActiveRoomContract(req.contractId(), req.targetRoomId())
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT,
@@ -569,7 +650,7 @@ public class ContractWorkflowController {
             RoomRequest saved = roomRequestRepository.save(pending);
             enrichVoteState(saved, List.of(), residentIds.size());
             Set<Long> residentSnapshot = new LinkedHashSet<>(residentIds);
-            CompletableFuture.runAsync(() -> notifyResidentsNewRoommateRequest(saved, residentSnapshot, room));
+            runAfterCommitOrAsync(() -> notifyResidentsNewRoommateRequest(saved, residentSnapshot, room));
             return Map.of("success", true, "data", saved);
         }
         RoomRequest pending = RoomRequest.builder()
@@ -814,13 +895,107 @@ public class ContractWorkflowController {
                         "approved", Boolean.TRUE.equals(v.getApproved())))
                 .toList();
         req.setRoommateVotes(list);
-        if ("ROOMMATE".equals(req.getType())) {
+        if ("ROOMMATE".equals(req.getType()) || "CHECKOUT".equals(req.getType()) || "RETURN".equals(req.getType())) {
             int approved = (int) votes.stream().filter(v -> Boolean.TRUE.equals(v.getApproved())).count();
             req.setApprovedVotes(approved);
             if (requiredVotes > 0) {
                 req.setRequiredVotes(requiredVotes);
             }
         }
+    }
+
+    private void runAfterCommitOrAsync(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    CompletableFuture.runAsync(task);
+                }
+            });
+        } else {
+            CompletableFuture.runAsync(task);
+        }
+    }
+
+    private void notifyRoommatesCheckoutVote(RoomRequest request, Set<Long> roommateTenantIds, RoomDto room) {
+        Map<Long, TenantDto> tenantsById = resolveTenantsById();
+        TenantDto holder = tenantsById.get(request.getTenantId());
+        String holderName = holder != null && holder.getFullName() != null
+                ? holder.getFullName() : "Người đại diện #" + request.getTenantId();
+        String roomLabel = room != null && room.getRoomNumber() != null ? room.getRoomNumber() : "#" + request.getTargetRoomId();
+        String housePart = room != null && room.getBoardingHouseName() != null ? " (" + room.getBoardingHouseName() + ")" : "";
+        String title = "Yêu cầu biểu quyết trả Phòng " + roomLabel;
+        String content = holderName + " đã gửi đơn trả toàn bộ Phòng " + roomLabel + housePart
+                + ". Vui lòng mở Cổng Khách Thuê để biểu quyết Đồng ý hoặc Từ chối.";
+        for (Long tenantId : roommateTenantIds) {
+            TenantDto roommate = tenantsById.get(tenantId);
+            if (roommate != null && roommate.getUserId() != null) {
+                sendNotification(roommate.getUserId(), title, content, "CHECKOUT_VOTE");
+            }
+        }
+    }
+
+    private void notifyCheckoutVoteRejected(RoomRequest request, Set<Long> residentTenantIds, Long rejectingUserId, RoomDto room) {
+        Map<Long, TenantDto> tenantsById = resolveTenantsById();
+        RoomDto resolvedRoom = room != null ? room : fetchRoomSafely(request.getTargetRoomId());
+        String roomLabel = resolvedRoom != null && resolvedRoom.getRoomNumber() != null
+                ? resolvedRoom.getRoomNumber() : "#" + request.getTargetRoomId();
+        String rejectorName = tenantsById.values().stream()
+                .filter(t -> Objects.equals(t.getUserId(), rejectingUserId))
+                .map(TenantDto::getFullName)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse("Một thành viên trong phòng");
+        String title = "Đơn trả Phòng " + roomLabel + " bị từ chối biểu quyết";
+        String content = rejectorName + " đã từ chối biểu quyết trả phòng nên yêu cầu trả toàn bộ Phòng "
+                + roomLabel + " đã bị hủy.";
+        for (Long tenantId : residentTenantIds) {
+            TenantDto resident = tenantsById.get(tenantId);
+            if (resident != null && resident.getUserId() != null && !Objects.equals(resident.getUserId(), rejectingUserId)) {
+                sendNotification(resident.getUserId(), title, content, "CHECKOUT_REJECTED");
+            }
+        }
+    }
+
+    private void notifyLandlordAndRoomCheckoutApproved(RoomRequest request, Set<Long> residentTenantIds, RoomDto room) {
+        Map<Long, TenantDto> tenantsById = resolveTenantsById();
+        RoomDto resolvedRoom = room != null ? room : fetchRoomSafely(request.getTargetRoomId());
+        String roomLabel = resolvedRoom != null && resolvedRoom.getRoomNumber() != null
+                ? resolvedRoom.getRoomNumber() : "#" + request.getTargetRoomId();
+        String housePart = resolvedRoom != null && resolvedRoom.getBoardingHouseName() != null
+                ? " (" + resolvedRoom.getBoardingHouseName() + ")" : "";
+        if (resolvedRoom != null && resolvedRoom.getBoardingHouseOwnerId() != null) {
+            sendNotification(
+                    resolvedRoom.getBoardingHouseOwnerId(),
+                    "Đơn trả Phòng " + roomLabel + " chờ phê duyệt",
+                    "Tất cả thành viên Phòng " + roomLabel + housePart
+                            + " đã biểu quyết đồng ý trả phòng. Vui lòng vào Đơn cư dân & đặt cọc để phê duyệt.",
+                    "CHECKOUT_APPROVAL"
+            );
+        }
+        String residentTitle = "Phòng " + roomLabel + " đã đồng ý trả phòng";
+        String residentContent = "Tất cả thành viên Phòng " + roomLabel
+                + " đã biểu quyết đồng ý trả phòng. Đơn đã được chuyển sang quản lý/chủ trọ chờ phê duyệt.";
+        for (Long tenantId : residentTenantIds) {
+            TenantDto resident = tenantsById.get(tenantId);
+            if (resident != null && resident.getUserId() != null) {
+                sendNotification(resident.getUserId(), residentTitle, residentContent, "CHECKOUT_APPROVED_BY_ROOM");
+            }
+        }
+    }
+
+    private void notifyLandlordCheckoutReady(RoomRequest request, RoomDto room) {
+        RoomDto resolvedRoom = room != null ? room : fetchRoomSafely(request.getTargetRoomId());
+        if (resolvedRoom == null || resolvedRoom.getBoardingHouseOwnerId() == null) return;
+        String roomLabel = resolvedRoom.getRoomNumber() != null ? resolvedRoom.getRoomNumber() : "#" + request.getTargetRoomId();
+        String housePart = resolvedRoom.getBoardingHouseName() != null ? " (" + resolvedRoom.getBoardingHouseName() + ")" : "";
+        sendNotification(
+                resolvedRoom.getBoardingHouseOwnerId(),
+                "Đơn trả Phòng " + roomLabel + " chờ phê duyệt",
+                "Người thuê Phòng " + roomLabel + housePart
+                        + " đã gửi đơn trả phòng. Vui lòng vào Đơn cư dân & đặt cọc để phê duyệt.",
+                "CHECKOUT_APPROVAL"
+        );
     }
 
     private void notifyResidentsNewRoommateRequest(RoomRequest request, Set<Long> residentTenantIds, RoomDto room) {

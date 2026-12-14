@@ -5,6 +5,7 @@ import ArchiveTenantModal from '../../../components/tenants/ArchiveTenantModal.j
 import ResetTenantPasswordModal from '../../../components/tenants/ResetTenantPasswordModal.jsx';
 import ResidenceStatusModal from '../../../components/tenants/ResidenceStatusModal.jsx';
 import ResidentCccdModal from '../../../components/tenants/ResidentCccdModal.jsx';
+import ResidenceExportModal from '../../../components/tenants/ResidenceExportModal.jsx';
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, Plus, Search, MapPin, ShieldCheck, Key, X, CheckCircle2, Edit3, Trash2, AlertCircle, Sparkles, Building2, Download, Clock } from 'lucide-react';
@@ -125,7 +126,7 @@ export default function TenantsPage() {
   const [, setStatusChangeNotes] = useState('');
   const [savingResidence, setSavingResidence] = useState(false);
   const [residenceError, setResidenceError] = useState('');
-  const [, setShowExportModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
 
   // Hợp nhất danh sách nhân khẩu: Cả Người đại diện hợp đồng + Người ở ghép (Rule 1: Full Resident Inclusion)
   const combinedResidents = useMemo(() => {
@@ -305,6 +306,8 @@ export default function TenantsPage() {
     phone: '',
     email: '',
     hometown: '',
+    cccdFrontUrl: '',
+    cccdBackUrl: '',
     room: '',
     rooms: [],
     contractDuration: 12, // 3, 6, 12 tháng
@@ -497,6 +500,15 @@ export default function TenantsPage() {
         setTimeout(() => setPwdResetToast(null), 5000);
         return;
       }
+      if (!newTenant.cccdFrontUrl || !newTenant.cccdBackUrl) {
+        setPwdResetToast({
+          type: 'ERROR',
+          title: 'Thiếu Ảnh CCCD',
+          message: 'Vui lòng tải lên hoặc chụp đủ 2 mặt ảnh CCCD (Mặt trước & Mặt sau) để lưu hồ sơ và xuất PDF tạm trú!'
+        });
+        setTimeout(() => setPwdResetToast(null), 5000);
+        return;
+      }
       if (!newTenant.room) {
         setPwdResetToast({ type: 'ERROR', title: 'Chưa Chọn Phòng', message: 'Vui lòng chọn cơ sở có phòng trống và chọn phòng cần thuê!' });
         setTimeout(() => setPwdResetToast(null), 5000);
@@ -536,6 +548,8 @@ export default function TenantsPage() {
         phone: '',
         email: '',
         hometown: '',
+        cccdFrontUrl: '',
+        cccdBackUrl: '',
         room: '',
         rooms: [],
         contractDuration: 12,
@@ -1102,7 +1116,7 @@ export default function TenantsPage() {
                 title="Xuất bảng kê danh sách nhân khẩu nộp Công an hoặc nộp Dịch vụ công"
               >
                 <Download className="w-4 h-4" />
-                <span>📥 Xuất Bảng Kê (Mẫu CT01 / Excel)</span>
+                <span>📥 Xuất PDF Tạm Trú (CT01) / Excel</span>
               </button>
 
               <span className="px-3 py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs">
@@ -1499,6 +1513,8 @@ export default function TenantsPage() {
       <CreateTenantModal
         isOpen={showAiTenantModal}
         onClose={() => setShowAiTenantModal(false)}
+        staffManageableHouses={staffManageableHouses}
+        calculateContractEnd={calculateContractEnd}
         onSaveTenant={async (newTenantData) => {
           try {
 
@@ -1574,6 +1590,17 @@ export default function TenantsPage() {
       <ResidentCccdModal
         resident={selectedResidentCccd}
         onClose={() => setSelectedResidentCccd(null)}
+      />
+
+      <ResidenceExportModal
+        isOpen={showExportModal}
+        onClose={() => setShowExportModal(false)}
+        residents={filteredResidents}
+        facilityLabel={
+          residentFacilityFilter !== 'ALL'
+            ? (staffManageableHouses.find((h) => h.code === residentFacilityFilter)?.name || residentFacilityFilter)
+            : (staffManageableHouses.length === 1 ? staffManageableHouses[0].name : 'Tất cả cơ sở')
+        }
       />
     </div>
   );

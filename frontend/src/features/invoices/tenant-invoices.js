@@ -99,3 +99,33 @@ export function filterTenantInvoices(invoices, type, status, search) {
       .some(value => String(value ?? '').toLowerCase().includes(query));
   });
 }
+
+const PAYMENT_METHOD_LABELS = {
+  WALLET: 'Số dư ví',
+  VNPAY: 'VNPay',
+  MOMO: 'MoMo',
+  SEPAY: 'Chuyển khoản (SePay)',
+  BANK_TRANSFER: 'Chuyển khoản (SePay)',
+  ONLINE: 'Thanh toán trực tuyến',
+  CASH: 'Tiền mặt',
+};
+
+export function formatPaymentMethodLabel(method) {
+  if (!method) return 'Đã xác nhận';
+  const normalized = String(method).trim().toUpperCase();
+  return PAYMENT_METHOD_LABELS[normalized] || String(method);
+}
+
+export function formatInvoiceDateTime(raw) {
+  if (!raw) return '';
+  let date;
+  if (Array.isArray(raw) && raw.length >= 3) {
+    const [year, month, day, hour = 0, minute = 0, second = 0] = raw;
+    date = new Date(year, month - 1, day, hour, minute, second);
+  } else {
+    date = new Date(raw);
+  }
+  if (Number.isNaN(date.getTime())) return String(raw);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())} • ${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear()}`;
+}

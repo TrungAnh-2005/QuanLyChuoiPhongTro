@@ -14,8 +14,11 @@ import {
   AlertTriangle,
   Settings,
   HelpCircle,
-  Loader2
+  Loader2,
+  Wallet
 } from 'lucide-react';
+import { getTenantWallet, payWithTenantWallet } from '../../features/payments/api/wallet.api';
+import { useAuth } from '../../features/auth/AuthContext';
 import {
   createVNPayPaymentUrl,
   VNPAY_TEST_CARD,
@@ -44,7 +47,23 @@ export default function PaymentModal({
   onSuccess,
   invoice = {}
 }) {
-  const [method, setMethod] = useState('SEPAY'); // 'SEPAY' | 'VNPAY' | 'MOMO'
+  const { user } = useAuth() || {};
+  const isSaas = Boolean(
+    invoice.isSaas ||
+    invoice.packageCode ||
+    invoice.packageName ||
+    String(invoice.id).startsWith('SAAS') ||
+    String(invoice.code).includes('HD-SAAS')
+  );
+
+  const isDeposit = Boolean(
+    invoice.isDeposit ||
+    invoice.type === 'DEPOSIT'
+  );
+
+  const canUseWallet = !isSaas;
+
+  const [method, setMethod] = useState(() => (canUseWallet ? 'WALLET' : 'SEPAY')); // 'WALLET' | 'SEPAY' | 'VNPAY' | 'MOMO'
   const [sepayApiKey, setSepayApiKey] = useState(() => getSePayConfig().apiKey);
   const [sepayBank, setSepayBank] = useState(() => getSePayConfig().bank);
   const [sepayAcc, setSepayAcc] = useState(() => getSePayConfig().accountNumber);
@@ -52,6 +71,11 @@ export default function PaymentModal({
   const [detectedTx, setDetectedTx] = useState(null);
   const [copiedField, setCopiedField] = useState(null);
   const [copyToast, setCopyToast] = useState(null);
+  const [walletBalance, setWalletBalance] = useState(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [walletError, setWalletError] = useState(null);
+  const [isPayingWallet, setIsPayingWallet] = useState(false);
+  const [walletReceipt, setWalletReceipt] = useState(null);
 
   const fallbackCopy = (str) => {
     try {
@@ -113,23 +137,84 @@ export default function PaymentModal({
     }, 1200);
   };
 
-  const isSaas = Boolean(
-    invoice.isSaas ||
-    invoice.packageCode ||
-    invoice.packageName ||
-    String(invoice.id).startsWith('SAAS') ||
-    String(invoice.code).includes('HD-SAAS')
-  );
-
-  const isDeposit = Boolean(
-    invoice.isDeposit ||
-    invoice.type === 'DEPOSIT'
-  );
-
   const invoiceTotal = Number(invoice.total ?? invoice.totalAmount ?? invoice.amount ?? 0);
   const invoiceCode = invoice.code || (isDeposit ? `DATCOC${invoice.id}` : isSaas ? 'HD-SAAS' : 'HD');
   const invoiceRoom = isSaas ? (invoice.packageName || invoice.packageCode || 'Gói Bản Quyền SaaS') : (invoice.room || 'Phòng');
   const invoiceTenant = isSaas ? (invoice.providerName || 'CTCP SaaS Trọ Việt (Web Admin)') : (invoice.tenant || invoice.landlordName || 'Khách thuê');
+  const numericInvoiceId = Number(invoice.sortId ?? invoice.id);
+  const roundedTotal = Math.round(invoiceTotal);
+  const canPayWithWallet =
+    canUseWallet &&
+    Number.isFinite(numericInvoiceId) &&
+    numericInvoiceId > 0 &&
+    roundedTotal > 0 &&
+    !walletLoading &&
+    !walletError &&
+    walletBalance != null &&
+    walletBalance >= roundedTotal;
+
+  React.useEffect(() => {
+    if (!isOpen) return undefined;
+    setMethod(canUseWallet ? 'WALLET' : 'SEPAY');
+    setIsDone(false);
+    setApiError(null);
+    setDetectedTx(null);
+    setWalletReceipt(null);
+    setWalletError(null);
+    modalOpenedAt.current = Date.now();
+
+    if (!canUseWallet) {
+      setWalletBalance(null);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    setWalletLoading(true);
+    getTenantWallet(controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const summary = res?.data ?? res;
+        setWalletBalance(Number(summary?.balance ?? 0));
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setWalletError(err?.message || 'Không thể tải số dư ví.');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setWalletLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [isOpen, canUseWallet, invoice?.id]);
+
+  const handlePayWithWallet = async () => {
+    if (!canPayWithWallet || isPayingWallet) return;
+    setApiError(null);
+    setIsPayingWallet(true);
+    try {
+      const res = await payWithTenantWallet({
+        invoiceId: numericInvoiceId,
+        amount: roundedTotal,
+        invoiceType: isDeposit ? 'DEPOSIT' : 'ROOM',
+        invoiceCode,
+        payerName: user?.fullName || user?.username || ''
+      });
+      const receipt = res?.data ?? res;
+      setWalletReceipt(receipt);
+      if (receipt?.remainingBalance != null) {
+        setWalletBalance(Number(receipt.remainingBalance));
+      }
+      setIsDone(true);
+      window.dispatchEvent(new CustomEvent('rental:wallet-updated'));
+      if (onSuccess) {
+        await onSuccess(invoice, 'WALLET');
+      }
+    } catch (err) {
+      setApiError(err?.message || 'Không thể thanh toán bằng số dư ví.');
+    } finally {
+      setIsPayingWallet(false);
+    }
+  };
 
   const sepayCfg = getSePayConfig();
   const bankInfo = {
@@ -304,6 +389,72 @@ export default function PaymentModal({
           </div>
         </div>
 
+        {/* Sticky Payment Method Switcher */}
+        {!isDone && (
+          <div className="px-4 sm:px-6 py-3 bg-slate-50/90 border-b border-slate-100 shrink-0">
+            <div className={`grid gap-2 ${canUseWallet ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
+              {canUseWallet && (
+                <button
+                  type="button"
+                  onClick={() => setMethod('WALLET')}
+                  className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold transition-all duration-200 btn-press cursor-pointer ${
+                    method === 'WALLET'
+                      ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-md shadow-purple-600/25 ring-2 ring-purple-500/20'
+                      : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                  }`}
+                >
+                  <Wallet className="w-4 h-4 shrink-0" />
+                  <div className="flex flex-col items-start text-left">
+                    <span className="leading-tight font-black">Số dư ví</span>
+                    <span className="text-[9px] opacity-90 font-medium">
+                      {walletLoading ? 'Đang tải…' : walletBalance != null ? `${walletBalance.toLocaleString('vi-VN')} đ` : 'Ví cá nhân'}
+                    </span>
+                  </div>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setMethod('VNPAY')}
+                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold transition-all duration-200 btn-press cursor-pointer ${
+                  method === 'VNPAY'
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 ring-2 ring-blue-500/20'
+                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <CreditCard className="w-4 h-4 shrink-0" />
+                <span>VNPay</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMethod('MOMO')}
+                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold transition-all duration-200 btn-press cursor-pointer ${
+                  method === 'MOMO'
+                    ? 'bg-gradient-to-r from-pink-600 to-rose-600 text-white shadow-md shadow-pink-600/25 ring-2 ring-pink-500/20'
+                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <Smartphone className="w-4 h-4 shrink-0" />
+                <span>MoMo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMethod('SEPAY')}
+                className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-bold transition-all duration-200 btn-press cursor-pointer ${
+                  method === 'SEPAY'
+                    ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500/20'
+                    : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'
+                }`}
+              >
+                <QrCode className="w-4 h-4 shrink-0" />
+                <div className="flex flex-col items-start text-left">
+                  <span className="leading-tight font-black">SePay (VietQR)</span>
+                  <span className="text-[9px] opacity-90 font-medium">Tự động gạch nợ</span>
+                </div>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-4">
           {isDone ? (
@@ -316,10 +467,22 @@ export default function PaymentModal({
                   Thanh Toán Thành Công!
                 </h3>
                 <p className="text-xs text-slate-600 mt-1">
-                  {isDeposit
-                    ? <>Tiền cọc <strong className="text-teal-700">{invoiceCode}</strong> ({invoiceRoom}) đã được ghi nhận và hợp đồng thuê phòng đã kích hoạt!</>
-                    : <>Hóa đơn <strong className="text-teal-700">{invoice.code}</strong> ({invoiceRoom}) đã được SePay ghi nhận và gạch nợ thành công!</>}
+                  {walletReceipt
+                    ? (isDeposit
+                        ? <>Tiền cọc <strong className="text-teal-700">{invoiceCode}</strong> ({invoiceRoom}) đã được thanh toán bằng <strong>Số dư ví</strong> và hợp đồng đã kích hoạt!</>
+                        : <>Hóa đơn <strong className="text-teal-700">{invoiceCode}</strong> ({invoiceRoom}) đã được thanh toán bằng <strong>Số dư ví</strong> thành công!</>)
+                    : isDeposit
+                      ? <>Tiền cọc <strong className="text-teal-700">{invoiceCode}</strong> ({invoiceRoom}) đã được ghi nhận và hợp đồng thuê phòng đã kích hoạt!</>
+                      : <>Hóa đơn <strong className="text-teal-700">{invoice.code}</strong> ({invoiceRoom}) đã được SePay ghi nhận và gạch nợ thành công!</>}
                 </p>
+                {walletReceipt && (
+                  <div className="mt-3 p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-[11px] text-emerald-800 text-left space-y-1 font-mono">
+                    <div>• Phương thức: <strong>Số dư tài khoản (Ví cá nhân)</strong></div>
+                    <div>• Số tiền đã trừ: <strong>{Number(walletReceipt.paidAmount ?? roundedTotal).toLocaleString('vi-VN')} đ</strong></div>
+                    <div>• Số dư còn lại: <strong>{Number(walletReceipt.remainingBalance ?? walletBalance ?? 0).toLocaleString('vi-VN')} đ</strong></div>
+                    <div>• Mã giao dịch: <strong>{walletReceipt.transactionCode}</strong></div>
+                  </div>
+                )}
                 {detectedTx && (
                   <div className="mt-3 p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-[11px] text-emerald-800 text-left space-y-1 font-mono">
                     <div>• Ngân hàng: <strong>{detectedTx.bank_brand_name || 'MBBank'}</strong></div>
@@ -339,49 +502,6 @@ export default function PaymentModal({
             </div>
           ) : (
             <>
-              {/* Payment Methods Tabs (VNPay, MoMo, VietQR) */}
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setMethod('VNPAY')}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl text-xs font-bold transition-all duration-200 btn-press cursor-pointer ${
-                    method === 'VNPAY'
-                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/25 ring-2 ring-blue-500/20'
-                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-                  }`}
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>VNPay Sandbox</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMethod('MOMO')}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl text-xs font-bold transition-all duration-200 btn-press cursor-pointer ${
-                    method === 'MOMO'
-                      ? 'bg-gradient-to-r from-pink-600 to-rose-600 text-white shadow-md shadow-pink-600/25 ring-2 ring-pink-500/20'
-                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-                  }`}
-                >
-                  <Smartphone className="w-4 h-4" />
-                  <span>MoMo Sandbox</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMethod('SEPAY')}
-                  className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-2xl text-xs font-bold transition-all duration-200 btn-press cursor-pointer ${
-                    method === 'SEPAY'
-                      ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 text-white shadow-md shadow-teal-600/25 ring-2 ring-teal-500/20'
-                      : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'
-                  }`}
-                >
-                  <QrCode className="w-4 h-4" />
-                  <div className="flex flex-col items-start text-left">
-                    <span className="leading-tight font-black">SePay (VietQR)</span>
-                    <span className="text-[9px] opacity-90 font-medium">Tự động gạch nợ</span>
-                  </div>
-                </button>
-              </div>
-
               {/* Amount Display */}
               <div className="flex items-center justify-between p-3.5 bg-slate-50 rounded-2xl border border-slate-200">
                 <span className="text-slate-600 font-semibold text-xs">Số tiền thanh toán:</span>
@@ -389,6 +509,105 @@ export default function PaymentModal({
                   {invoiceTotal.toLocaleString('vi-VN')} đ
                 </span>
               </div>
+
+              {/* ========================================================================= */}
+              {/* TAB 0: SỐ DƯ VÍ                                                          */}
+              {/* ========================================================================= */}
+              {method === 'WALLET' && canUseWallet && (
+                <div className="space-y-3.5">
+                  <div className="bg-gradient-to-br from-purple-50 to-indigo-50/50 border border-purple-200 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Wallet className="w-4 h-4 text-purple-700" />
+                        <span className="font-black text-purple-900 text-sm">Thanh Toán Bằng Số Dư Ví</span>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-600 text-white">
+                        TỨC THÌ
+                      </span>
+                    </div>
+
+                    {walletLoading ? (
+                      <div className="flex items-center gap-2 text-xs text-slate-600 py-2">
+                        <Loader2 className="w-4 h-4 animate-spin text-purple-600" />
+                        <span>Đang kiểm tra số dư ví…</span>
+                      </div>
+                    ) : walletError ? (
+                      <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">
+                        {walletError}
+                      </div>
+                    ) : (
+                      <div className="bg-white rounded-xl p-3 border border-purple-200 space-y-2 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Số dư khả dụng:</span>
+                          <strong className="font-mono font-black text-slate-900">
+                            {Number(walletBalance ?? 0).toLocaleString('vi-VN')} đ
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500">Số tiền thanh toán:</span>
+                          <strong className="font-mono font-black text-purple-700">
+                            {roundedTotal.toLocaleString('vi-VN')} đ
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                          <span className="text-slate-500">Số dư còn lại sau thanh toán:</span>
+                          {Number(walletBalance ?? 0) >= roundedTotal ? (
+                            <strong className="font-mono font-black text-emerald-700">
+                              {(Number(walletBalance ?? 0) - roundedTotal).toLocaleString('vi-VN')} đ
+                            </strong>
+                          ) : (
+                            <strong className="font-mono font-black text-rose-600">
+                              Thiếu {(roundedTotal - Number(walletBalance ?? 0)).toLocaleString('vi-VN')} đ
+                            </strong>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {!walletLoading && !walletError && Number(walletBalance ?? 0) < roundedTotal && (
+                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 space-y-2">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>Số dư ví không đủ để thanh toán hóa đơn này.</span>
+                        </div>
+                        <p className="text-[11px] text-amber-800">
+                          Bạn có thể chuyển sang thanh toán trực tiếp qua VNPay, MoMo hoặc SePay:
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button type="button" onClick={() => setMethod('VNPAY')} className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-blue-700 font-bold text-[11px] cursor-pointer hover:bg-blue-50">
+                            Chuyển sang VNPay
+                          </button>
+                          <button type="button" onClick={() => setMethod('MOMO')} className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-pink-700 font-bold text-[11px] cursor-pointer hover:bg-pink-50">
+                            Chuyển sang MoMo
+                          </button>
+                          <button type="button" onClick={() => setMethod('SEPAY')} className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-teal-700 font-bold text-[11px] cursor-pointer hover:bg-teal-50">
+                            Chuyển sang SePay
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!canPayWithWallet || isPayingWallet}
+                    onClick={handlePayWithWallet}
+                    className="w-full py-3.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-purple-600/25 transition-all flex items-center justify-center gap-2 btn-press cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {isPayingWallet ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Đang trừ số dư &amp; gạch nợ…</span>
+                      </>
+                    ) : (
+                      <>
+                        <Wallet className="w-4 h-4" />
+                        <span>Thanh Toán Bằng Số Dư Ví ({roundedTotal.toLocaleString('vi-VN')} đ)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
 
               {/* ========================================================================= */}
               {/* TAB 1: VNPAY SANDBOX                                                      */}

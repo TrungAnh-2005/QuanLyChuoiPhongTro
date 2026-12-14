@@ -37,9 +37,10 @@ export default function ResidentRequestsModal({
   const [error, setError] = useState('');
   const inFlight = useRef(false);
 
+  const staffRoomRequests = roomRequests.filter((req) => req.type !== 'CONTRACT_TRANSFER');
   const isPendingRoomRequest = (req) => ['PENDING', 'HOLDING', 'ROOMMATES_APPROVED'].includes(req.status);
-  const pendingRoomRequests = roomRequests.filter(isPendingRoomRequest);
-  const historyRoomRequests = roomRequests.filter((req) => !isPendingRoomRequest(req));
+  const pendingRoomRequests = staffRoomRequests.filter(isPendingRoomRequest);
+  const historyRoomRequests = staffRoomRequests.filter((req) => !isPendingRoomRequest(req));
   const displayedRoomRequests = showRequestHistory ? historyRoomRequests : pendingRoomRequests;
 
   const approvedCheckoutWithoutSettlement = roomRequests.filter(
@@ -199,9 +200,12 @@ export default function ResidentRequestsModal({
                     </div>
                     <div className="text-slate-600">Khách: <strong>{req.tenantName || req.sender}</strong> ({req.phone || 'Chưa có SĐT'}) · Cơ sở: {req.houseCode}</div>
                     {rental ? <HoldDepositDetails request={req} isOwnerTenant={false} /> : <div>Phòng: <strong>{req.roomNumber || req.targetRoom}</strong></div>}
-                    {req.type === 'ROOMMATE' && req.status === 'ROOMMATES_APPROVED' && (
+                    {(req.type === 'ROOMMATE' || req.type === 'CHECKOUT' || req.type === 'RETURN') && req.status === 'ROOMMATES_APPROVED' && (
                       <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl font-bold">
-                        ✓ Tất cả thành viên trong phòng đã tán thành{req.requiredVotes ? ` (${req.approvedVotes ?? req.requiredVotes}/${req.requiredVotes} phiếu đồng ý)` : ''}. Sẵn sàng để chủ trọ phê duyệt!
+                        ✓ {req.type === 'ROOMMATE'
+                          ? 'Tất cả thành viên trong phòng đã tán thành'
+                          : 'Tất cả thành viên trong phòng đã biểu quyết đồng ý trả phòng'}
+                        {req.requiredVotes ? ` (${req.approvedVotes ?? req.requiredVotes}/${req.requiredVotes} phiếu đồng ý)` : ''}. Sẵn sàng để chủ trọ phê duyệt!
                       </div>
                     )}
                     {req.note && <p className="text-slate-500">{req.note}</p>}

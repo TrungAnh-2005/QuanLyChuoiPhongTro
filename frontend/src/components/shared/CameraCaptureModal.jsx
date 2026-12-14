@@ -235,6 +235,12 @@ export default function CameraCaptureModal({
                       Đặt thẻ CCCD vừa khít trong khung
                     </span>
                   </div>
+                ) : guideType === 'photo' ? (
+                  <div className="w-full max-w-md aspect-[4/3] border-2 border-dashed border-indigo-300/90 rounded-2xl shadow-[0_0_0_9999px_rgba(2,6,23,0.32)] flex items-end justify-center pb-2">
+                    <span className="px-2.5 py-0.5 rounded-full bg-black/65 text-indigo-200 text-[10px] font-bold">
+                      Đưa sự cố / thiết bị vào khung hình
+                    </span>
+                  </div>
                 ) : (
                   <div className="w-64 h-44 border-2 border-dashed border-amber-400/90 rounded-2xl shadow-[0_0_0_9999px_rgba(2,6,23,0.42)] flex items-end justify-center pb-2">
                     <span className="px-2.5 py-0.5 rounded-full bg-black/65 text-amber-300 text-[10px] font-bold">

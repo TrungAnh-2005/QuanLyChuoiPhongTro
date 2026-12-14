@@ -24,7 +24,11 @@ import Modal from '../../../components/shared/Modal';
 import BuySaasPackageModal from '../../../components/subscriptions/BuySaasPackageModal';
 import TrialExpiryBanner from '../../../components/subscriptions/TrialExpiryBanner';
 import PaymentModal from '../../../components/payments/PaymentModal';
-import { compareInvoicesNewestFirst } from '../tenant-invoices.js';
+import {
+  compareInvoicesNewestFirst,
+  formatInvoiceDateTime,
+  formatPaymentMethodLabel,
+} from '../tenant-invoices.js';
 
 const isZeroSandbox = true;
 
@@ -36,6 +40,7 @@ export default function StaffInvoicesPage({ forcedTab }) {
     invoices = [],
     allInvoices,
     payInvoice,
+    notifyUnpaidInvoices,
     payDepositInvoice,
     contracts = [],
     saasInvoices = [],
@@ -208,11 +213,14 @@ export default function StaffInvoicesPage({ forcedTab }) {
     }
   };
 
-  const handleBatchPublish = () => {
+  const handleBatchPublish = async () => {
     const publishable = displayedTenantInvoices.filter(
-      (inv) => inv.status !== 'PAID' && inv.status !== 'PENDING_METER'
+      (inv) => inv.status !== 'PAID' && inv.status !== 'PENDING_METER' && inv.invoiceType !== 'DEPOSIT'
     );
-    if (publishable.length === 0) {
+    const invoiceIds = publishable
+      .map((inv) => Number(inv.sortId ?? inv.id))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    if (invoiceIds.length === 0) {
       setBatchSentToast({
         success: false,
         message: '⚠️ Hiện không có hóa đơn chưa thanh toán nào đã chốt số điện nước để phát hành!'
@@ -222,14 +230,25 @@ export default function StaffInvoicesPage({ forcedTab }) {
     }
 
     setBatchSending(true);
-    setTimeout(() => {
-      setBatchSending(false);
+    try {
+      const result = notifyUnpaidInvoices ? await notifyUnpaidInvoices(invoiceIds) : null;
+      const info = result?.data || result || {};
+      const invoiceCount = info.invoiceCount ?? invoiceIds.length;
+      const recipientCount = info.recipientCount ?? invoiceCount;
       setBatchSentToast({
         success: true,
-        message: `Đã gửi thông báo ${publishable.length} hóa đơn qua SMS & Zalo thành công đến khách thuê!`
+        message: `Đã gửi thông báo ${invoiceCount} hóa đơn tới ${recipientCount} tài khoản cư dân trong phòng!`
       });
       setTimeout(() => setBatchSentToast(null), 4000);
-    }, 1200);
+    } catch (error) {
+      setBatchSentToast({
+        success: false,
+        message: error?.message || 'Không thể gửi thông báo hóa đơn lúc này.'
+      });
+      setTimeout(() => setBatchSentToast(null), 4000);
+    } finally {
+      setBatchSending(false);
+    }
   };
 
   const handleManualConfirmPay = async (invOrId) => {
@@ -899,10 +918,17 @@ export default function StaffInvoicesPage({ forcedTab }) {
 
                         <td className="py-4 px-4">
                           {inv.status === 'PAID' ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
-                              <CheckCircle className="w-3.5 h-3.5" />
-                              <span>Đã Thu Tiền</span>
-                            </span>
+                            <div className="space-y-1">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">
+                                <CheckCircle className="w-3.5 h-3.5" />
+                                <span>Đã Thu Tiền</span>
+                              </span>
+                              {inv.paidByName && (
+                                <div className="text-[11px] font-semibold text-emerald-700">
+                                  Người nộp: {inv.paidByName}
+                                </div>
+                              )}
+                            </div>
                           ) : inv.status === 'PENDING_METER' ? (
                             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-xs font-bold border border-slate-200">
                               <Clock className="w-3.5 h-3.5 text-amber-500" />
@@ -994,23 +1020,53 @@ export default function StaffInvoicesPage({ forcedTab }) {
                   {selectedInvoice.paidAt && (
                     <div className="flex justify-between">
                       <span>Thời điểm nộp:</span>
-                      <strong className="text-emerald-700">{selectedInvoice.paidAt}</strong>
+                      <strong className="text-emerald-700">{formatInvoiceDateTime(selectedInvoice.paidAt)}</strong>
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="border-t border-slate-100 pt-2 space-y-1 text-slate-600">
-                  <div className="flex justify-between">
-                    <span>Tiền thuê phòng:</span>
-                    <span>{(selectedInvoice.roomFee || selectedInvoice.rent || 0).toLocaleString('vi-VN')} đ</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Điện & Nước:</span>
-                    <span>{((selectedInvoice.electricFee || selectedInvoice.elec || 0) + (selectedInvoice.waterFee || selectedInvoice.water || 0)).toLocaleString('vi-VN')} đ</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Phí dịch vụ:</span>
-                    <span>{(selectedInvoice.serviceFee || selectedInvoice.service || 0).toLocaleString('vi-VN')} đ</span>
+                <div className="space-y-2">
+                  {selectedInvoice.status === 'PAID' && (
+                    <div className="bg-emerald-50/70 p-3 rounded-xl border border-emerald-100 text-slate-700 space-y-1">
+                      <div className="flex justify-between">
+                        <span>Người thanh toán:</span>
+                        <strong className="text-emerald-800">
+                          {selectedInvoice.paidByName || selectedInvoice.tenant || 'Quản lý xác nhận'}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span>Phương thức:</span>
+                        <strong>{formatPaymentMethodLabel(selectedInvoice.paymentMethod)}</strong>
+                      </div>
+                      {selectedInvoice.transactionCode && (
+                        <div className="flex justify-between">
+                          <span>Mã giao dịch:</span>
+                          <strong className="font-mono">{selectedInvoice.transactionCode}</strong>
+                        </div>
+                      )}
+                      {(selectedInvoice.paidAt || selectedInvoice.updatedAt) && (
+                        <div className="flex justify-between">
+                          <span>Thời điểm nộp:</span>
+                          <strong className="text-emerald-700">
+                            {formatInvoiceDateTime(selectedInvoice.paidAt || selectedInvoice.updatedAt)}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <div className="border-t border-slate-100 pt-2 space-y-1 text-slate-600">
+                    <div className="flex justify-between">
+                      <span>Tiền thuê phòng:</span>
+                      <span>{(selectedInvoice.roomFee || selectedInvoice.rent || 0).toLocaleString('vi-VN')} đ</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Điện & Nước:</span>
+                      <span>{((selectedInvoice.electricFee || selectedInvoice.elec || 0) + (selectedInvoice.waterFee || selectedInvoice.water || 0)).toLocaleString('vi-VN')} đ</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>Phí dịch vụ:</span>
+                      <span>{(selectedInvoice.serviceFee || selectedInvoice.service || 0).toLocaleString('vi-VN')} đ</span>
+                    </div>
                   </div>
                 </div>
               )}

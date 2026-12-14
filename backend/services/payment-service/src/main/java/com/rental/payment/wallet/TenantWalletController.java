@@ -10,6 +10,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.web.server.ResponseStatusException;
+
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -29,7 +31,7 @@ class TenantWalletController {
     @ResponseStatus(HttpStatus.CREATED)
     TenantWalletService.TopUp create(@RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
                                      @Valid @RequestBody TopUpRequest request) {
-        return wallet.create(identity.requireTenant(authorization), request.amount().longValueExact());
+        return wallet.create(identity.requireTenant(authorization), request.amount().longValueExact(), request.method());
     }
 
     @PostMapping("/top-ups/{id}/check")
@@ -38,6 +40,49 @@ class TenantWalletController {
         return wallet.check(identity.requireTenant(authorization), id);
     }
 
+    @PostMapping("/pay")
+    TenantWalletService.WalletPayResult pay(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
+            @Valid @RequestBody PayRequest request) {
+        return wallet.pay(
+                identity.requireTenant(authorization),
+                request.invoiceId(),
+                request.amount().longValueExact(),
+                request.invoiceType(),
+                request.invoiceCode(),
+                request.payerName()
+        );
+    }
+
+    @PostMapping("/refund")
+    TenantWalletService.RefundResult refund(
+            @RequestHeader(value = "X-User-Roles", defaultValue = "") String roles,
+            @Valid @RequestBody RefundRequest request) {
+        if (roles == null || (!roles.contains("ROLE_ADMIN") && !roles.contains("ROLE_STAFF"))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return wallet.creditRefund(
+                request.userId(),
+                request.amount().longValueExact(),
+                request.reference(),
+                request.invoiceCode()
+        );
+    }
+
     record TopUpRequest(@NotNull @Positive @Max(TenantWalletService.MAX_AMOUNT)
-                        @Digits(integer = 12, fraction = 0) BigDecimal amount) {}
+                        @Digits(integer = 12, fraction = 0) BigDecimal amount,
+                        String method) {}
+
+    record PayRequest(@NotNull Long invoiceId,
+                      @NotNull @Positive @Max(TenantWalletService.MAX_AMOUNT)
+                      @Digits(integer = 12, fraction = 0) BigDecimal amount,
+                      String invoiceType,
+                      String invoiceCode,
+                      String payerName) {}
+
+    record RefundRequest(@NotNull @Positive Long userId,
+                         @NotNull @Positive @Max(TenantWalletService.MAX_AMOUNT)
+                         @Digits(integer = 12, fraction = 0) BigDecimal amount,
+                         @NotNull String reference,
+                         String invoiceCode) {}
 }

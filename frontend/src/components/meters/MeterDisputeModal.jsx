@@ -1,14 +1,19 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   Camera,
   CheckCircle2,
+  Trash2,
+  UploadCloud,
   X,
   Zap,
   Droplets,
   Send
 } from 'lucide-react';
 import Modal from '../shared/Modal';
+import CameraCaptureModal from '../shared/CameraCaptureModal';
+import { compressImageToDataUrl } from '../../shared/utils/image.js';
 
 export default function MeterDisputeModal({
   isOpen,
@@ -19,23 +24,30 @@ export default function MeterDisputeModal({
   systemWater,
   onSubmitDispute
 }) {
+  const fileInputRef = useRef(null);
   const [meterType, setMeterType] = useState('');
   const [actualReading, setActualReading] = useState('');
   const [note, setNote] = useState('');
   const [imagePreview, setImagePreview] = useState(null);
+  const [processingPhoto, setProcessingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const systemReading = meterType === 'ELECTRICITY' ? systemElec : systemWater;
 
-  const handleImageChange = (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImagePreview(reader.result);
-      };
-      reader.readAsDataURL(file);
+  const handlePhotoFile = async (file) => {
+    if (!file) return;
+    setProcessingPhoto(true);
+    setPhotoError('');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 1024, 0.8);
+      setImagePreview(dataUrl);
+    } catch (err) {
+      setPhotoError(err?.message || 'Không thể xử lý ảnh. Vui lòng chọn ảnh khác.');
+    } finally {
+      setProcessingPhoto(false);
     }
   };
 
@@ -61,18 +73,22 @@ export default function MeterDisputeModal({
   };
 
   const handleResetAndClose = () => {
-    if (submitting) return;
+    if (submitting || cameraOpen) return;
     setSubmitted(false);
     setMeterType('');
     setError('');
     setActualReading('');
     setNote('');
     setImagePreview(null);
+    setPhotoError('');
+    setProcessingPhoto(false);
+    setCameraOpen(false);
     onClose();
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleResetAndClose} maxWidth="max-w-md">
+    <>
+      <Modal isOpen={isOpen} onClose={handleResetAndClose} maxWidth="max-w-md">
       <div>
         {/* Header */}
         <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
@@ -180,38 +196,99 @@ export default function MeterDisputeModal({
               </div>
             </div>
 
-            {/* Upload Evidence Image */}
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
+            {/* Upload or Capture Evidence Image */}
+            <div className="space-y-2">
+              <label className="block font-bold text-slate-700">
                 Ảnh Chụp Mặt Đồng Hồ Làm Bằng Chứng (Tùy chọn)
               </label>
-              {imagePreview ? (
-                <div className="relative rounded-xl overflow-hidden border border-slate-200 max-h-40">
-                  <img src={imagePreview} alt="Evidence" className="w-full h-36 object-cover" />
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (file) handlePhotoFile(file);
+                }}
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={processingPhoto}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <UploadCloud className="w-4 h-4" />
+                  <span>{processingPhoto ? 'Đang xử lý ảnh…' : 'Tải ảnh lên'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={processingPhoto}
+                  onClick={() => {
+                    setPhotoError('');
+                    setCameraOpen(true);
+                  }}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>Chụp ảnh trực tiếp</span>
+                </button>
+              </div>
+
+              <p className="text-[10px] text-slate-400">
+                Hỗ trợ chụp trực tiếp từ camera hoặc tải ảnh JPG, PNG, WebP (rõ nét số công tơ).
+              </p>
+
+              {photoError && (
+                <div role="alert" className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{photoError}</span>
+                </div>
+              )}
+
+              {imagePreview && (
+                <div className="relative rounded-xl border border-slate-200 bg-slate-50 p-2">
+                  <img src={imagePreview} alt="Evidence" className="h-36 w-full object-contain rounded-lg bg-white" />
                   <button
                     type="button"
-                    onClick={() => setImagePreview(null)}
-                    className="absolute top-2 right-2 p-1 bg-black/60 text-white rounded-lg hover:bg-black/80"
+                    aria-label="Xóa ảnh"
+                    onClick={() => {
+                      setImagePreview(null);
+                      setPhotoError('');
+                    }}
+                    className="absolute top-3 right-3 p-1 bg-black/60 text-white rounded-lg hover:bg-black/80 cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={processingPhoto}
+                      onClick={() => {
+                        setPhotoError('');
+                        setCameraOpen(true);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Chụp lại</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImagePreview(null);
+                        setPhotoError('');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa ảnh</span>
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-slate-200 hover:border-purple-400 rounded-xl bg-slate-50/50 hover:bg-purple-50/30 transition-all cursor-pointer">
-                  <Camera className="w-6 h-6 text-slate-400 mb-1" />
-                  <span className="text-xs font-semibold text-slate-600">
-                    Bấm để chụp hoặc tải ảnh mặt đồng hồ
-                  </span>
-                  <span className="text-[10px] text-slate-400 mt-0.5">
-                    Hỗ trợ JPG, PNG, WebP (Rõ nét số công tơ)
-                  </span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleImageChange}
-                    className="hidden"
-                  />
-                </label>
               )}
             </div>
 
@@ -240,7 +317,7 @@ export default function MeterDisputeModal({
               </button>
               <button
                 type="submit"
-                disabled={!meterType || submitting}
+                disabled={!meterType || submitting || processingPhoto}
                 className="px-5 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-700 hover:to-orange-700 text-white font-bold rounded-xl shadow-md shadow-amber-600/25 transition-all btn-press flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
@@ -250,6 +327,29 @@ export default function MeterDisputeModal({
           </form>
         )}
       </div>
-    </Modal>
+      </Modal>
+
+      <CameraCaptureModal
+        isOpen={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={handlePhotoFile}
+        title={
+          meterType === 'ELECTRICITY'
+            ? 'Chụp ảnh Công Tơ Điện (kWh)'
+            : meterType === 'WATER'
+            ? 'Chụp ảnh Đồng Hồ Nước (m³)'
+            : 'Chụp ảnh Mặt Đồng Hồ Điện Nước'
+        }
+        subtitle="Canh dãy số trên mặt kính đồng hồ vào giữa khung và đảm bảo đủ sáng."
+        guideType="meter"
+        fileNamePrefix={
+          meterType === 'ELECTRICITY'
+            ? 'meter_dispute_elec'
+            : meterType === 'WATER'
+            ? 'meter_dispute_water'
+            : 'meter_dispute'
+        }
+      />
+    </>
   );
 }

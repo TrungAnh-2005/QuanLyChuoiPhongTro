@@ -31,6 +31,9 @@ public class RoomRequest {
     @Column(name = "tenant_id", nullable = false)
     private Long tenantId;
 
+    @Column(name = "successor_tenant_id")
+    private Long successorTenantId;
+
     @Column(name = "target_room_id", nullable = false)
     private Long targetRoomId;
 

@@ -112,8 +112,18 @@ function getTenantBadges(data = {}, user, residency = {}) {
       && (contract.status === 'PENDING_SIGN' || contract.status === 'PENDING_DEPOSIT')
   ).length;
 
+  const pendingIncomingTransfers = roomRequests.filter(
+    request => request.type === 'CONTRACT_TRANSFER'
+      && request.status === 'PENDING'
+      && tenantId != null
+      && sameId(request.successorTenantId, tenantId)
+  ).length;
+
   const pendingRoommateVotes = roomRequests.filter(request => {
     if (request.status !== 'WAITING_ROOMMATES') return false;
+    if ((request.type === 'CHECKOUT' || request.type === 'RETURN') && tenantId != null && sameId(request.tenantId, tenantId)) {
+      return false;
+    }
     const targetRoom = request.targetRoom || request.currentRoom;
     const inMyRoom = (request.targetRoomId != null && activeRoomIds.has(String(request.targetRoomId)))
       || (targetRoom && activeRoomNumbers.has(targetRoom));
@@ -136,6 +146,7 @@ function getTenantBadges(data = {}, user, residency = {}) {
   const pendingMeterConfirmations = countPendingMeterConfirmations({
     activeContracts,
     readings,
+    meterDisputes,
   });
 
   const invoiceSource = allInvoices.length > 0 ? allInvoices : invoices;
@@ -151,7 +162,7 @@ function getTenantBadges(data = {}, user, residency = {}) {
   ).length;
 
   return compactBadges({
-    '/': badge(pendingContracts + pendingRoommateVotes, 'purple'),
+    '/': badge(pendingContracts + pendingRoommateVotes + pendingIncomingTransfers, 'purple'),
     '/rooms': badge(pendingRentals, 'amber'),
     '/meters': badge(pendingMeterConfirmations, 'amber'),
     '/invoices': badge(unpaidInvoices, 'rose'),

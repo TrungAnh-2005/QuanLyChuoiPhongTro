@@ -3,6 +3,7 @@ package com.rental.contract.controller;
 import com.rental.contract.client.BillingClient;
 import com.rental.contract.client.RoomClient;
 import com.rental.contract.client.TenantClient;
+import com.rental.contract.client.dto.TenantDto;
 import com.rental.contract.dto.ApiResponse;
 import com.rental.contract.entity.*;
 import com.rental.contract.publisher.ContractEventPublisher;
@@ -174,5 +175,141 @@ class CheckoutWorkflowTest {
         when(settlements.findById(40L)).thenReturn(Optional.of(settlement));
         controller.settle(40L, Map.of(), "ROLE_STAFF");
         verifyNoInteractions(contracts, tenants, rooms, events);
+    }
+
+    @Test
+    void checkoutRequestBlockedWhenRoomHasUnpaidInvoice() {
+        when(requests.findByTenantId(1L)).thenReturn(List.of());
+        when(billing.getInvoices(1L)).thenReturn(List.of(new BillingClient.Invoice(88L, 101L, 1L, "UNPAID")));
+        var body = new ContractWorkflowController.RoomRequestBody(
+                "CHECKOUT", 10L, 1L, 101L, null, 12, "Trả phòng", null, null, null,
+                LocalDate.now(), "123456789", "Bank", "Tenant");
+        var error = assertThrows(ResponseStatusException.class, () -> controller.createRoomRequest(body));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, error.getStatusCode());
+        verify(requests, never()).save(any());
+    }
+
+    @Test
+    void approvedCheckoutOnPreviousContractSameRoomDoesNotBlockNewContractCheckout() {
+        when(requests.findByTenantId(1L)).thenReturn(List.of(
+                RoomRequest.builder().id(99L).type("CHECKOUT").contractId(9L).targetRoomId(101L)
+                        .tenantId(1L).status("APPROVED").build()
+        ));
+        when(billing.getInvoices(anyLong())).thenReturn(List.of());
+        when(requests.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        var body = new ContractWorkflowController.RoomRequestBody(
+                "CHECKOUT", 10L, 1L, 101L, null, 12, "Trả phòng mới", null, null, null,
+                LocalDate.now(), "123456789", "Bank", "Tenant");
+        var res = controller.createRoomRequest(body);
+
+        assertEquals(true, res.get("success"));
+        verify(requests, times(1)).save(any());
+    }
+
+    @Test
+    void multiOccupantCheckoutStartsWaitingRoommatesAndCannotBeApprovedYet() {
+        when(requests.findByTenantId(1L)).thenReturn(List.of());
+        when(billing.getInvoices(anyLong())).thenReturn(List.of());
+        when(requests.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        var body = new ContractWorkflowController.RoomRequestBody(
+                "CHECKOUT", 10L, 1L, 101L, null, 12, "Trả phòng cuối tháng", null, null, null,
+                LocalDate.now(), "123456789", "Bank", "Tenant");
+        var res = controller.createRoomRequest(body);
+        RoomRequest saved = (RoomRequest) res.get("data");
+
+        assertEquals("WAITING_ROOMMATES", saved.getStatus());
+        assertEquals(1, saved.getRequiredVotes());
+        assertEquals(0, saved.getApprovedVotes());
+
+        request.setStatus("WAITING_ROOMMATES");
+        var approveConflict = assertThrows(ResponseStatusException.class,
+                () -> controller.approve(20L, "ROLE_STAFF"));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, approveConflict.getStatusCode());
+        verify(settlements, never()).save(any());
+    }
+
+    @Test
+    void singleRoommateRejectionCancelsCheckoutRequest() {
+        request.setStatus("WAITING_ROOMMATES");
+        when(tenants.getTenants()).thenReturn(ApiResponse.success(List.of(
+                TenantDto.builder().id(1L).userId(100L).fullName("Nhung").build(),
+                TenantDto.builder().id(2L).userId(200L).fullName("Tuấn").build()
+        )));
+        when(votes.findByRequestId(20L)).thenReturn(List.of());
+        when(votes.saveAndFlush(any())).thenAnswer(call -> call.getArgument(0));
+        when(requests.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        var holderVoteErr = assertThrows(ResponseStatusException.class,
+                () -> controller.vote(20L, Map.of("approved", true), 100L));
+        assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, holderVoteErr.getStatusCode());
+
+        controller.vote(20L, Map.of("approved", false), 200L);
+        assertEquals("REJECTED", request.getStatus());
+        assertNotNull(request.getReviewedAt());
+
+        var approveConflict = assertThrows(ResponseStatusException.class,
+                () -> controller.approve(20L, "ROLE_STAFF"));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, approveConflict.getStatusCode());
+    }
+
+    @Test
+    void unanimousRoommateApprovalMovesCheckoutToRoommatesApproved() {
+        request.setStatus("WAITING_ROOMMATES");
+        when(tenants.getMembers()).thenReturn(ApiResponse.success(List.of(
+                new TenantClient.Member(30L, 101L, 1L, 10L, "REPRESENTATIVE", "ACTIVE"),
+                new TenantClient.Member(31L, 101L, 2L, 10L, "MEMBER", "ACTIVE"),
+                new TenantClient.Member(32L, 101L, 3L, 10L, "MEMBER", "ACTIVE")
+        )));
+        when(tenants.getTenants()).thenReturn(ApiResponse.success(List.of(
+                TenantDto.builder().id(1L).userId(100L).fullName("Nhung").build(),
+                TenantDto.builder().id(2L).userId(200L).fullName("Tuấn").build(),
+                TenantDto.builder().id(3L).userId(300L).fullName("Ngân").build()
+        )));
+        java.util.List<RoomRequestVote> storedVotes = new java.util.ArrayList<>();
+        when(votes.findByRequestId(20L)).thenAnswer(call -> new java.util.ArrayList<>(storedVotes));
+        when(votes.saveAndFlush(any())).thenAnswer(call -> {
+            RoomRequestVote v = call.getArgument(0);
+            storedVotes.add(v);
+            return v;
+        });
+        when(requests.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        controller.vote(20L, Map.of("approved", true), 200L);
+        assertEquals("WAITING_ROOMMATES", request.getStatus());
+        assertEquals(1, request.getApprovedVotes());
+        assertEquals(2, request.getRequiredVotes());
+
+        var duplicateVote = assertThrows(ResponseStatusException.class,
+                () -> controller.vote(20L, Map.of("approved", true), 200L));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, duplicateVote.getStatusCode());
+
+        controller.vote(20L, Map.of("approved", true), 300L);
+        assertEquals("ROOMMATES_APPROVED", request.getStatus());
+        assertEquals(2, request.getApprovedVotes());
+        assertEquals(2, request.getRequiredVotes());
+
+        var settlement = approve();
+        assertEquals("APPROVED", request.getStatus());
+        assertNotNull(settlement);
+    }
+
+    @Test
+    void soloOccupantCheckoutStartsDirectlyAsPending() {
+        when(tenants.getMembers()).thenReturn(ApiResponse.success(List.of(
+                new TenantClient.Member(30L, 101L, 1L, 10L, "REPRESENTATIVE", "ACTIVE")
+        )));
+        when(requests.findByTenantId(1L)).thenReturn(List.of());
+        when(billing.getInvoices(anyLong())).thenReturn(List.of());
+        when(requests.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        var body = new ContractWorkflowController.RoomRequestBody(
+                "CHECKOUT", 10L, 1L, 101L, null, 12, "Trả phòng 1 mình", null, null, null,
+                LocalDate.now(), "123456789", "Bank", "Tenant");
+        var res = controller.createRoomRequest(body);
+        RoomRequest saved = (RoomRequest) res.get("data");
+
+        assertEquals("PENDING", saved.getStatus());
     }
 }

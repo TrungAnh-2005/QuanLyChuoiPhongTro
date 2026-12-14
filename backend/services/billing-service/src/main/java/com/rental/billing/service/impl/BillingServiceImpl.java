@@ -13,11 +13,15 @@ import com.rental.billing.exception.AppException;
 import com.rental.billing.publisher.InvoiceEventPublisher;
 import com.rental.billing.repository.InvoiceRepository;
 import com.rental.billing.service.BillingService;
+import com.rental.billing.service.InvoiceNotificationDispatcher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -35,6 +39,9 @@ public class BillingServiceImpl implements BillingService {
     private final ContractClient contractClient;
     private final MeterClient meterClient;
     private final InvoiceEventPublisher eventPublisher;
+
+    @Autowired(required = false)
+    private InvoiceNotificationDispatcher notificationDispatcher;
 
     @Override
     @Transactional
@@ -142,7 +149,24 @@ public class BillingServiceImpl implements BillingService {
                 .build();
         eventPublisher.publishInvoiceCreated(event);
 
+        if (notificationDispatcher != null) {
+            runAfterCommit(() -> notificationDispatcher.notifyInvoiceCreated(saved));
+        }
+
         return mapToResponse(saved);
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
     }
 
     @Override
@@ -194,6 +218,11 @@ public class BillingServiceImpl implements BillingService {
                 .totalAmount(invoice.getTotalAmount())
                 .status(invoice.getStatus())
                 .dueDate(invoice.getDueDate())
+                .paidByUserId(invoice.getPaidByUserId())
+                .paidByName(invoice.getPaidByName())
+                .paymentMethod(invoice.getPaymentMethod())
+                .transactionCode(invoice.getTransactionCode())
+                .paidAt(invoice.getPaidAt())
                 .items(items)
                 .createdAt(invoice.getCreatedAt())
                 .updatedAt(invoice.getUpdatedAt())
