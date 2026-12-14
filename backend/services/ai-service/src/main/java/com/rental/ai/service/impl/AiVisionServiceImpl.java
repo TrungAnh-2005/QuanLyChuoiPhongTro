@@ -4,15 +4,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rental.ai.dto.IdCardOcrResponse;
 import com.rental.ai.dto.MeterOcrResponse;
+import com.rental.ai.dto.MeterPairValidationResponse;
 import com.rental.ai.service.AiVisionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.util.*;
@@ -23,7 +26,14 @@ import java.util.*;
 public class AiVisionServiceImpl implements AiVisionService {
 
     private final ObjectMapper objectMapper;
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = createRestTemplate();
+
+    private static RestTemplate createRestTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(5000);
+        factory.setReadTimeout(25000);
+        return new RestTemplate(factory);
+    }
 
     @Value("${ai.gemini.api-key:}")
     private String geminiApiKey;
@@ -47,7 +57,7 @@ public class AiVisionServiceImpl implements AiVisionService {
             log.info("GEMINI_API_KEY is not configured. Using local smart OCR engine for ID card.");
         }
 
-        throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"OCR chưa được cấu hình hoặc không khả dụng");
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "OCR chưa được cấu hình hoặc không khả dụng");
     }
 
     @Override
@@ -68,7 +78,201 @@ public class AiVisionServiceImpl implements AiVisionService {
             log.info("GEMINI_API_KEY is not configured. Using local smart OCR engine for meter reading.");
         }
 
-        throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,"OCR chưa được cấu hình hoặc không khả dụng");
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "OCR chưa được cấu hình hoặc không khả dụng");
+    }
+
+    @Override
+    public MeterPairValidationResponse validateAndExtractMeterPair(MultipartFile elecImage, MultipartFile waterImage) {
+        if (elecImage == null || elecImage.isEmpty()) {
+            throw new IllegalArgumentException("Ảnh công tơ điện không được để trống!");
+        }
+        if (waterImage == null || waterImage.isEmpty()) {
+            throw new IllegalArgumentException("Ảnh đồng hồ nước không được để trống!");
+        }
+        if (!StringUtils.hasText(geminiApiKey)) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "OCR chưa được cấu hình hoặc không khả dụng");
+        }
+        try {
+            return callGeminiForMeterPair(elecImage, waterImage);
+        } catch (Exception e) {
+            log.warn("Gemini API call failed for meter pair validation: {}", e.getMessage());
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "OCR chưa được cấu hình hoặc không khả dụng");
+        }
+    }
+
+    private MeterPairValidationResponse callGeminiForMeterPair(MultipartFile elecImage, MultipartFile waterImage) throws IOException {
+        String prompt = """
+            Bạn là hệ thống AI Vision chuyên thẩm định, phân loại và đọc chỉ số công tơ điện và đồng hồ nước tại Việt Nam.
+            Người dùng tải lên 2 ảnh:
+            - Ảnh 1 (ô Công tơ điện, đơn vị kWh: thường hiệu EMIC, Gelex, màn hình LCD/LED hoặc bánh xe số đen + 1 số thập phân đỏ, đo kWh).
+            - Ảnh 2 (ô Đồng hồ nước, đơn vị m³: thường chuẩn ISO 4064, mặt tròn, bánh xe số đen + số đỏ hoặc kim đỏ, vỏ xanh dương / đồng / nhựa).
+
+            QUY TẮC THẨM ĐỊNH RẤT QUAN TRỌNG:
+            1. Chấp nhận ảnh chụp thực tế ngoài đời: kể cả ảnh chụp lại màn hình máy tính/điện thoại, góc chụp hơi nghiêng, viền bị cắt, đồng hồ cũ/bụi/gỉ, hoặc có ánh phản chiếu nhẹ miễn là VẪN THẤY RÕ ĐỒNG HỒ VÀ CON SỐ. KHÔNG ĐƯỢC từ chối ảnh đồng hồ hợp lệ!
+            2. Chỉ trả GLARE / BLUR / MOTION_BLUR / DARK khi mặt số bị lóa trắng, mờ nhòe hoặc tối đen tới mức thực sự không thể đọc nổi các chữ số.
+            3. Phân loại đúng 1 trong các mã status sau:
+               - "MATCH_SUCCESS": Ảnh 1 là công tơ điện và Ảnh 2 là đồng hồ nước.
+               - "SWAPPED_METERS": Ảnh 1 là đồng hồ nước còn Ảnh 2 là công tơ điện (gửi nhầm chỗ nhau).
+               - "DUPLICATE_ELEC": Cả 2 ảnh đều là công tơ điện.
+               - "DUPLICATE_WATER": Cả 2 ảnh đều là đồng hồ nước.
+               - "ELEC_NOT_METER": Ảnh 1 không phải công tơ điện/nước, còn Ảnh 2 là đồng hồ nước.
+               - "WATER_NOT_METER": Ảnh 2 không phải đồng hồ điện/nước, còn Ảnh 1 là công tơ điện.
+               - "BOTH_NOT_METERS": Cả 2 ảnh đều không phải đồng hồ điện hay nước.
+               - "GLARE", "BLUR", "MOTION_BLUR", "DARK": Ảnh đồng hồ nhưng chất lượng không đọc nổi số.
+            4. Khi status = "MATCH_SUCCESS", hãy đọc chính xác nhất có thể:
+               - elecReading: số kWh (các số đen là phần nguyên, 1 chữ số đỏ bên phải nếu có là .x).
+               - waterReading: số m³ (các số đen bên trái là phần nguyên, ô/kim đỏ đầu tiên là .x).
+
+            Trả về JSON THUẦN TÚY (KHÔNG dùng markdown code block):
+            {
+              "status": "MATCH_SUCCESS",
+              "slot": null,
+              "errorMessage": "",
+              "elecReading": 16042.6,
+              "waterReading": 176.4,
+              "elecConfidence": 0.96,
+              "waterConfidence": 0.95,
+              "elecNotes": "Đọc được công tơ điện 16042.6 kWh",
+              "waterNotes": "Đọc được đồng hồ nước 176.4 m³"
+            }
+            """;
+
+        List<Map<String, Object>> parts = new ArrayList<>();
+        parts.add(Map.of("text", prompt));
+        parts.add(Map.of("inline_data", Map.of(
+                "mime_type", resolveMimeType(elecImage),
+                "data", Base64.getEncoder().encodeToString(elecImage.getBytes())
+        )));
+        parts.add(Map.of("inline_data", Map.of(
+                "mime_type", resolveMimeType(waterImage),
+                "data", Base64.getEncoder().encodeToString(waterImage.getBytes())
+        )));
+
+        String rawJson = sendGeminiRequest(parts);
+        return parseMeterPairResponse(rawJson);
+    }
+
+    MeterPairValidationResponse parseMeterPairResponse(String rawJson) throws IOException {
+        JsonNode root = objectMapper.readTree(cleanJsonMarkdown(rawJson));
+        String status = getText(root, "status").trim().toUpperCase(Locale.ROOT);
+        if (!StringUtils.hasText(status)) {
+            status = "BOTH_NOT_METERS";
+        }
+        String customMsg = getText(root, "errorMessage").trim();
+        String slot = normalizeOptionalText(root, "slot");
+
+        if ("MATCH_SUCCESS".equals(status)) {
+            Double elecReading = readNonNegativeDouble(root, "elecReading");
+            Double waterReading = readNonNegativeDouble(root, "waterReading");
+            Double elecConfidence = readConfidence(root, "elecConfidence", 0.95);
+            Double waterConfidence = readConfidence(root, "waterConfidence", 0.95);
+            String elecNotes = getText(root, "elecNotes");
+            String waterNotes = getText(root, "waterNotes");
+
+            return MeterPairValidationResponse.builder()
+                    .valid(true)
+                    .status("MATCH_SUCCESS")
+                    .errorType("MATCH_SUCCESS")
+                    .canSwap(false)
+                    .slot(null)
+                    .title("Đúng Ảnh Công Tơ Điện & Nước")
+                    .message("Cả 2 ảnh đều hợp lệ và đúng vị trí công tơ đo đếm.")
+                    .elecReading(elecReading)
+                    .waterReading(waterReading)
+                    .elecConfidence(elecConfidence)
+                    .waterConfidence(waterConfidence)
+                    .elecNotes(StringUtils.hasText(elecNotes) ? elecNotes : "AI Vision đã đọc chỉ số công tơ điện.")
+                    .waterNotes(StringUtils.hasText(waterNotes) ? waterNotes : "AI Vision đã đọc chỉ số đồng hồ nước.")
+                    .build();
+        }
+
+        boolean canSwap = "SWAPPED_METERS".equals(status);
+        if (!StringUtils.hasText(slot)) {
+            if ("ELEC_NOT_METER".equals(status)) {
+                slot = "ELECTRICITY";
+            } else if ("WATER_NOT_METER".equals(status)) {
+                slot = "WATER";
+            }
+        }
+
+        String title;
+        String defaultMsg;
+        switch (status) {
+            case "SWAPPED_METERS" -> {
+                title = "Gửi Nhầm Ảnh Công Tơ Điện & Nước";
+                defaultMsg = "Bạn đã gửi nhầm vị trí: Ô Công tơ điện đang chứa ảnh Đồng hồ nước (m³), còn ô Đồng hồ nước đang chứa ảnh Công tơ điện (kWh). Bấm \"Đổi Chỗ 2 Ảnh Ngay\" để đảo lại.";
+            }
+            case "ELEC_NOT_METER" -> {
+                title = "Ảnh Công Tơ Điện Không Đúng";
+                defaultMsg = "Ảnh tải lên ở ô Công Tơ Điện không đúng (không phải công tơ điện hợp lệ). Vui lòng tải đúng ảnh chụp công tơ điện!";
+            }
+            case "WATER_NOT_METER" -> {
+                title = "Ảnh Công Tơ Nước Không Đúng";
+                defaultMsg = "Ảnh tải lên ở ô Đồng Hồ Nước không đúng (không phải đồng hồ nước hợp lệ). Vui lòng tải đúng ảnh chụp đồng hồ nước!";
+            }
+            case "DUPLICATE_ELEC" -> {
+                title = "Tải Trùng Công Tơ Điện";
+                defaultMsg = "Cả 2 ô đều đang chứa ảnh Công Tơ Điện! Vui lòng tải ảnh Đồng Hồ Nước (đo m³) vào ô số 2.";
+            }
+            case "DUPLICATE_WATER" -> {
+                title = "Tải Trùng Đồng Hồ Nước";
+                defaultMsg = "Cả 2 ô đều đang chứa ảnh Đồng Hồ Nước! Vui lòng tải ảnh Công Tơ Điện (đo kWh) vào ô số 1.";
+            }
+            case "GLARE" -> {
+                title = "Ảnh Bị Loá Sáng";
+                defaultMsg = "Ảnh bị chói lóa sáng trên mặt kính khiến AI không đọc được dãy số. Vui lòng chụp góc nghiêng nhẹ tránh ánh đèn phản chiếu!";
+            }
+            case "BLUR" -> {
+                title = "Ảnh Bị Mờ";
+                defaultMsg = "Ảnh bị mờ out nét khiến AI không đọc rõ các con số. Vui lòng lấy nét lại và chụp rõ mặt đồng hồ!";
+            }
+            case "MOTION_BLUR" -> {
+                title = "Ảnh Bị Nhoè (Rung Tay)";
+                defaultMsg = "Ảnh bị rung tay nhoè nét chuyển động khiến AI không đọc được dãy số. Vui lòng giữ chắc máy và chụp lại!";
+            }
+            case "DARK" -> {
+                title = "Ảnh Quá Tối";
+                defaultMsg = "Ảnh quá tối khiến AI không đọc được các chữ số trên mặt đồng hồ. Vui lòng bật đèn flash hoặc chụp nơi đủ sáng!";
+            }
+            default -> {
+                status = "BOTH_NOT_METERS";
+                title = "Cả 2 Ảnh Không Đúng";
+                defaultMsg = "Cả 2 ảnh tải lên đều không phải công tơ điện hoặc đồng hồ nước hợp lệ. Vui lòng tải đúng ảnh chụp công tơ điện và đồng hồ nước!";
+            }
+        }
+
+        return MeterPairValidationResponse.builder()
+                .valid(false)
+                .status(status)
+                .errorType(status)
+                .canSwap(canSwap)
+                .slot(slot)
+                .title(title)
+                .message(StringUtils.hasText(customMsg) ? customMsg : defaultMsg)
+                .build();
+    }
+
+    private Double readNonNegativeDouble(JsonNode root, String field) {
+        if (!root.has(field) || root.get(field).isNull() || !root.get(field).isNumber()) {
+            return null;
+        }
+        double val = root.get(field).asDouble(-1.0);
+        return val >= 0 ? val : null;
+    }
+
+    private Double readConfidence(JsonNode root, String field, double fallback) {
+        if (!root.has(field) || root.get(field).isNull() || !root.get(field).isNumber()) {
+            return fallback;
+        }
+        return root.get(field).asDouble(fallback);
+    }
+
+    private String normalizeOptionalText(JsonNode root, String field) {
+        if (!root.has(field) || root.get(field).isNull()) {
+            return null;
+        }
+        String text = root.get(field).asText("").trim();
+        return text.isEmpty() || "null".equalsIgnoreCase(text) ? null : text.toUpperCase(Locale.ROOT);
     }
 
     private IdCardOcrResponse callGeminiForIdCard(MultipartFile frontImage, MultipartFile backImage) throws IOException {
